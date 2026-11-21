@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext'
 import { AppLayout } from '../components/AppLayout'
 import { Icon, type IconName } from '../components/Icon'
+import { ReleaseNotesDialog } from '../components/ReleaseNotesDialog'
 import { api } from '../lib/api'
 interface Summary {
   openServiceOrders: number
@@ -168,6 +169,7 @@ export function DashboardPage() {
     : []
   return (
     <AppLayout>
+      <ReleaseNotesDialog userId={user?._id} />
       <div className="page-heading">
         <div>
           <p className="eyebrow">SEU NEGÓCIO, EM MOVIMENTO</p>
