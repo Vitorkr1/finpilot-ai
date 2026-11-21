@@ -183,7 +183,7 @@ export function DashboardPage() {
         </Link>
       </div>
       <section className="overview-banner">
-        <div>
+        <div className="overview-copy">
           <span className="live-label">
             <span />
             CENTRAL DE OPERAÇÕES
@@ -197,6 +197,11 @@ export function DashboardPage() {
           <Link to="/ordens-de-servico">
             Acompanhar serviços <Icon name="arrow" size={17} />
           </Link>
+          <div className="overview-snapshot" aria-label="Resumo operacional atual">
+            <span><small>Em aberto</small><strong>{summary ? summary.openServiceOrders : '—'}</strong></span>
+            <span><small>Pendências</small><strong>{summary ? summary.pendingServiceOrders : '—'}</strong></span>
+            <span><small>{financial ? 'Saldo do mês' : 'Concluídas'}</small><strong>{summary ? (financial ? currency.format(balance) : summary.closedServiceOrders) : '—'}</strong></span>
+          </div>
         </div>
         <div className="banner-art" aria-hidden="true">
           <div className="orbit orbit-one" />
