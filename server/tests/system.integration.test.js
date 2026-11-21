@@ -12,6 +12,7 @@ const AuthSession = require('../models/AuthSession');
 const Client = require('../models/Client');
 const Budget = require('../models/Budget');
 const ServiceOrder = require('../models/ServiceOrder');
+const Appointment = require('../models/Appointment');
 const StockItem = require('../models/StockItem');
 const RouteSession = require('../models/RouteSession');
 const ClientImport = require('../models/ClientImport');
@@ -346,6 +347,29 @@ test('perfis: financeiro protegido e super admin isolado da operação',async()=
   assert.equal((await call('DELETE','/financial-entries/'+r.data._id,finance)).status,204);
   assert.equal((await call('GET','/dashboard/summary',tech)).data.revenueThisMonth,null);
   assert.equal((await call('GET','/clients',superAdmin)).status,403);
+});
+test('painel mostra alertas operacionais separados por empresa e perfil',async()=>{
+  const now=new Date();
+  await ServiceOrder.create({companyId:a._id,clientId:client._id,technicianId:tech.user._id,status:'em_andamento',hasPending:true,pendingReason:'material',pendingNotes:'Aguardando peça'});
+  await ServiceOrder.create({companyId:a._id,clientId:client._id,status:'aberta'});
+  await Appointment.create({companyId:a._id,technicianId:tech.user._id,date:now,startTime:'09:00',endTime:'10:00',status:'confirmado'});
+  const route=await RouteSession.create({companyId:a._id,technicianId:tech.user._id,tokenHash:'a'.repeat(64),consentAt:now,startedAt:now,expiresAt:new Date(+now+3600000)});
+  try {
+    const adminSummary=(await call('GET','/dashboard/summary',admin)).data;
+    assert.ok(adminSummary.pendingServiceOrders>=1);
+    assert.ok(adminSummary.appointmentsToday>=1);
+    assert.ok(adminSummary.activeRoutes>=1);
+    assert.ok(adminSummary.unassignedServiceOrders>=1);
+
+    const techSummary=(await call('GET','/dashboard/summary',tech)).data;
+    assert.ok(techSummary.pendingServiceOrders>=1);
+    assert.ok(techSummary.appointmentsToday>=1);
+    assert.ok(techSummary.activeRoutes>=1);
+    assert.equal(techSummary.unassignedServiceOrders,null);
+    const otherSummary=(await call('GET','/dashboard/summary',other)).data;
+    assert.equal(otherSummary.pendingServiceOrders,0);
+    assert.equal(otherSummary.activeRoutes,0);
+  } finally { await RouteSession.deleteOne({ _id:route._id }); }
 });
 test('CRUD de clientes e isolamento entre empresas',async()=>{
   const r=await call('POST','/clients',admin,{name:'  Teste  ',notes:'Observação',companyId:String(b._id)});assert.equal(r.status,201);assert.equal(r.data.companyId,String(a._id));assert.equal(r.data.name,'Teste');

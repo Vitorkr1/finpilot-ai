@@ -33,10 +33,16 @@ public class RouteService extends Service implements LocationListener {
 
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
-        if(running) return START_NOT_STICKY;
+        if(running) return START_STICKY;
         session=RouteStore.read(this);
         if(session==null || session.optBoolean("stopping")) { stopSelf(); return START_NOT_STICKY; }
         accessToken=intent==null?null:intent.getStringExtra("accessToken");
+        if(session.optLong("expiresAt")<=System.currentTimeMillis()) {
+            RouteStore.clearIfToken(this,session.optString("token")); stopSelf(); return START_NOT_STICKY;
+        }
+        if(!session.optBoolean("confirmed") && accessToken==null) {
+            status="Entre novamente para confirmar o início da rota."; stopSelf(); return START_NOT_STICKY;
+        }
         if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED) {
             status="Ative a localização precisa para iniciar a rota."; StopJob.stop(this); stopSelf(); return START_NOT_STICKY;
         }
@@ -50,7 +56,10 @@ public class RouteService extends Service implements LocationListener {
         // Aquisição após a escolha do técnico; envio somente após confirmação da API.
         startLocation();
         worker.scheduleWithFixedDelay(this::send,0,SEND_INTERVAL_MS,TimeUnit.MILLISECONDS);
-        return START_NOT_STICKY;
+        // Uma rota confirmada pode ser retomada com o token do dispositivo que está
+        // protegido no armazenamento local. Isso mantém o compartilhamento vivo se
+        // o Android encerrar o processo para recuperar memória.
+        return START_STICKY;
     }
     private Notification notification(String message) {
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);

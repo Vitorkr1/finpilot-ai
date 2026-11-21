@@ -17,6 +17,10 @@ import { api } from '../lib/api'
 interface Summary {
   openServiceOrders: number
   closedServiceOrders: number
+  pendingServiceOrders: number
+  appointmentsToday: number
+  activeRoutes: number
+  unassignedServiceOrders: number | null
   revenueThisMonth: number
   expensesThisMonth: number
 }
@@ -124,6 +128,44 @@ export function DashboardPage() {
     summary && total
       ? Math.round((summary.closedServiceOrders / total) * 100)
       : 0
+  const attentionItems: { to: string; label: string; detail: string; value: number; icon: IconName; tone: string }[] = summary
+    ? [
+        {
+          to: '/ordens-de-servico',
+          label: 'Pendências de atendimento',
+          detail: 'OS abertas que precisam de retorno',
+          value: summary.pendingServiceOrders,
+          icon: 'tool',
+          tone: 'amber',
+        },
+        {
+          to: '/agenda',
+          label: 'Agenda de hoje',
+          detail: 'Visitas agendadas ou confirmadas',
+          value: summary.appointmentsToday,
+          icon: 'calendar',
+          tone: 'blue',
+        },
+        {
+          to: '/rotas',
+          label: user?.role === 'tecnico' ? 'Minha rota ativa' : 'Equipe em rota',
+          detail: user?.role === 'tecnico' ? 'Compartilhamento ativo no seu celular' : 'Técnicos compartilhando a localização',
+          value: summary.activeRoutes,
+          icon: 'pin',
+          tone: 'green',
+        },
+        ...(financial
+          ? [{
+              to: '/ordens-de-servico',
+              label: 'OS sem responsável',
+              detail: 'Atendimentos aguardando atribuição',
+              value: summary.unassignedServiceOrders || 0,
+              icon: 'users' as IconName,
+              tone: 'violet',
+            }]
+          : []),
+      ]
+    : []
   return (
     <AppLayout>
       <div className="page-heading">
@@ -222,6 +264,22 @@ export function DashboardPage() {
                 </div>
                 <strong>{card.value}</strong>
                 <span className="metric-detail">{card.detail}</span>
+              </Link>
+            ))}
+          </div>
+          <div className="section-heading operations-heading">
+            <div>
+              <h3>Atenção na operação</h3>
+              <p>O que merece acompanhamento agora</p>
+            </div>
+          </div>
+          <div className="operations-alerts">
+            {attentionItems.map((item) => (
+              <Link to={item.to} className="operation-alert" key={item.label}>
+                <span className={`operation-alert-icon ${item.tone}`}><Icon name={item.icon} size={17} /></span>
+                <span className="operation-alert-copy"><strong>{item.label}</strong><small>{item.detail}</small></span>
+                <span className="operation-alert-value">{item.value}</span>
+                <Icon name="arrow" size={15} />
               </Link>
             ))}
           </div>
