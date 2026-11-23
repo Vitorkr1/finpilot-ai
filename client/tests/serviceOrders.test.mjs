@@ -34,10 +34,12 @@ test('exportação inclui chamado, execução e pendências, com fallback para O
   const legacy = { _id: 'old', clientId: 'client', technicianId: null, status: 'aberta', createdAt: '2026-11-02T12:00:00Z', laborHours: 0 }
   const updated = { ...legacy, _id: 'new', technicianId: 'tech', calledAt: '2026-11-01T12:00:00Z', requestDescription: 'Ar sem gelar', startedAt: '2026-11-02T12:00:00Z', finishedAt: '2026-11-02T13:00:00Z', serviceDescription: 'Feita inspeção', hasPending: true, pendingReason: 'material', pendingNotes: 'Falta sensor' }
   const rows = serviceOrderCsvRows([legacy, updated], [{ _id: 'client', name: 'Cliente A' }], [{ _id: 'tech', name: 'Técnico A' }])
-  assert.equal(rows.length, 3); assert.equal(rows[0].length, 13)
+  assert.equal(rows.length, 3); assert.equal(rows[0].length, 16)
   assert.equal(rows[1][4], formatDateTime(legacy.createdAt)); assert.equal(rows[1][6], 'Não informado')
   assert.equal(rows[2][2], 'Técnico A'); assert.equal(rows[2][4], formatDateTime(updated.calledAt))
   assert.deepEqual(rows[2].slice(8, 12), ['Feita inspeção', 'Em aberto', 'Falta de material', 'Falta sensor'])
   assert.equal(serviceOrderCsvRows([{ ...updated, hasPending: false }], [], [])[1][9], 'Resolvida')
+  const cancelled = { ...updated, status: 'cancelada', cancellationReason: 'Cliente desistiu', cancelledAt: '2026-11-03T12:00:00Z', cancelledByName: 'Admin' }
+  assert.deepEqual(serviceOrderCsvRows([cancelled], [], [])[1].slice(13), ['Cliente desistiu', formatDateTime(cancelled.cancelledAt), 'Admin'])
   assert.equal(serviceOrderCsvRows([{ ...updated, deletedTechnicianName: 'Técnico anterior' }], [], [{ _id: 'outra-conta', name: 'Nova conta' }])[1][2], 'Técnico anterior (membro excluído)')
 })

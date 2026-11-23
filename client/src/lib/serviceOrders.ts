@@ -27,7 +27,7 @@ export function toIsoDateTime(value: string, original?: string | null): string |
 export function serviceOrderCsvRows(orders: ServiceOrder[], clients: Client[], technicians: User[]) {
   const zone = deviceTimeZone()
   return [
-    ['OS (ID)', 'Cliente', 'Técnico', 'Status', `Chamado (${zone})`, 'Descrição do chamado', `Início do atendimento (${zone})`, `Fim do atendimento (${zone})`, 'Serviço realizado', 'Situação da pendência', 'Motivo da pendência', 'Detalhes da pendência', 'Horas registradas'],
+    ['OS (ID)', 'Cliente', 'Técnico', 'Status', `Chamado (${zone})`, 'Descrição do chamado', `Início do atendimento (${zone})`, `Fim do atendimento (${zone})`, 'Serviço realizado', 'Situação da pendência', 'Motivo da pendência', 'Detalhes da pendência', 'Horas registradas', 'Motivo do cancelamento', `Cancelada em (${zone})`, 'Cancelada por'],
     ...orders.map(order => [
       order._id, clients.find(client => client._id === order.clientId)?.name || order.clientId,
       order.deletedTechnicianName ? `${order.deletedTechnicianName} (membro excluído)` : order.technicianId ? technicians.find(tech => tech._id === order.technicianId)?.name || order.technicianId : 'Sem técnico',
@@ -35,6 +35,7 @@ export function serviceOrderCsvRows(orders: ServiceOrder[], clients: Client[], t
       formatDateTime(order.startedAt), formatDateTime(order.finishedAt), order.serviceDescription || '',
       order.hasPending ? 'Em aberto' : order.pendingNotes ? 'Resolvida' : 'Sem pendência',
       order.pendingReason ? PENDING_REASONS[order.pendingReason] : '', order.pendingNotes || '', order.laborHours,
+      order.cancellationReason || '', formatDateTime(order.cancelledAt), order.cancelledByName || '',
     ]),
   ]
 }

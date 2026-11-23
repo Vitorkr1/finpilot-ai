@@ -81,6 +81,11 @@ export function ServiceOrdersPage() {
   }
 
   async function updateStatus(id: string, status: ServiceOrderStatus) {
+    if (status === 'cancelada') {
+      const order = orders.find(item => item._id === id)
+      if (order) setDeleting(order)
+      return
+    }
     if (status === 'concluida') { await openEditor(id, status); return }
     setPending(id); setError(null)
     try { await api.patch(`/service-orders/${id}`, { status }); await loadData() }
@@ -278,7 +283,7 @@ export function ServiceOrdersPage() {
                 <ServiceOrderRecord order={order} />
                 <div className="os-order-actions">
                   <button type="button" className="secondary-button" disabled={pending !== null} onClick={() => void openEditor(order._id)}>Registrar atendimento</button>
-                  {management && <button type="button" className="os-danger-outline" aria-label={`Excluir OS ${order._id.slice(-6).toUpperCase()}`} disabled={pending !== null} onClick={() => { setError(null); setSuccess(''); setDeleting(order) }}>Excluir OS</button>}
+                  {management && order.status !== 'cancelada' && <button type="button" className="os-danger-outline" aria-label={`Cancelar OS ${order._id.slice(-6).toUpperCase()}`} disabled={pending !== null} onClick={() => { setError(null); setSuccess(''); setDeleting(order) }}>Cancelar OS</button>}
                 </div>
                 <h4 className="os-checklist-title">CHECKLIST</h4>
                 <ul className="mb-3 space-y-1">
@@ -336,10 +341,8 @@ export function ServiceOrdersPage() {
         setOrders(current => current.map(order => order._id === updated._id ? updated : order))
         setEditing(null); setSuccess('Atendimento salvo. As informações estão disponíveis na OS e no histórico do cliente.')
       }} />}
-      {management && deleting && <DeleteServiceOrderDialog order={deleting} clientName={clientName(deleting.clientId)} onClose={() => setDeleting(null)} onDeleted={id => {
-        setOrders(current => current.filter(order => order._id !== id)); setDeleting(null); setSuccess('Ordem de serviço excluída.')
-      }} onCancelled={updated => {
-        setOrders(current => current.map(order => order._id === updated._id ? updated : order)); setDeleting(null); setSuccess('OS cancelada. O histórico e todos os vínculos foram preservados.')
+      {deleting && <DeleteServiceOrderDialog order={deleting} clientName={clientName(deleting.clientId)} onClose={() => setDeleting(null)} onCancelled={updated => {
+        setOrders(current => current.map(order => order._id === updated._id ? updated : order)); setDeleting(null); setSuccess('OS cancelada. Motivo, data, responsável e todos os vínculos foram registrados no histórico.')
       }} />}
     </AppLayout>
   )

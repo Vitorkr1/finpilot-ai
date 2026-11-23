@@ -70,6 +70,10 @@ export interface ServiceOrder {
   signatureUrl: string | null
   laborHours: number
   status: ServiceOrderStatus
+  cancellationReason?: string
+  cancelledAt?: string | null
+  cancelledBy?: string | null
+  cancelledByName?: string
   createdAt: string
   updatedAt?: string
   calledAt?: string | null

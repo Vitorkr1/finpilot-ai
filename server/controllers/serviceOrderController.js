@@ -28,6 +28,7 @@ const createSchema = z.object({
 const updateSchema = z.object({
   technicianId: v.objectId.nullable().optional(),
   status: z.enum(['aberta', 'em_andamento', 'concluida', 'cancelada']).optional(),
+  cancellationReason: z.string().trim().max(2000).optional(),
   laborHours: v.quantity.optional(),
   checklist: z.array(z.object({ item: v.name, done: z.boolean() })).max(200).optional(),
   ...openingFields,
@@ -86,7 +87,20 @@ const update = asyncHandler(async (req, res) => {
   const current = await ServiceOrder.findOne(scope).lean();
   if (!current) return res.status(404).json({ error: 'Ordem de serviço não encontrada' });
   if (expectedUpdatedAt && new Date(expectedUpdatedAt).getTime() !== current.updatedAt.getTime()) throw v.httpError(409, 'Esta OS foi alterada por outra pessoa. Feche o atendimento, atualize a lista e abra novamente para conferir os dados antes de salvar.');
+
+  const isCancellation = data.status === 'cancelada' && current.status !== 'cancelada';
+  if (data.status === 'cancelada' && current.status === 'cancelada') throw v.httpError(409, 'Esta OS já está cancelada. O motivo original foi preservado.');
+  if (current.status === 'cancelada' && data.status && data.status !== 'cancelada') throw v.httpError(409, 'Uma OS cancelada não pode ser reaberta por esta operação. O histórico de cancelamento precisa ser preservado.');
+  if (data.cancellationReason !== undefined && !isCancellation) throw v.httpError(400, 'O motivo só pode ser informado durante o cancelamento da OS.');
+  if (isCancellation && !data.cancellationReason?.trim()) throw v.httpError(400, 'Informe o motivo do cancelamento da OS.');
+
   const patch = attendanceUpdate(current, data);
+  if (isCancellation) {
+    patch.cancellationReason = data.cancellationReason.trim();
+    patch.cancelledAt = new Date();
+    patch.cancelledBy = req.user._id;
+    patch.cancelledByName = req.user.name || req.user.email || 'Usuário não identificado';
+  }
 
   if (data.technicianId) {
     const tech = await User.findOne({ _id: data.technicianId, companyId: req.user.companyId, active: true, role: 'tecnico' });
@@ -103,42 +117,24 @@ const update = asyncHandler(async (req, res) => {
     return save(session);
   }) : await save();
   if (!order) throw v.httpError(409, 'Esta OS foi alterada durante o salvamento. Atualize a lista e confira os dados antes de tentar novamente.');
-  await logAction({ companyId: req.user.companyId, userId: req.user._id, action: 'update', entity: 'ServiceOrder', entityId: order._id });
+  await logAction({
+    companyId: req.user.companyId, userId: req.user._id,
+    action: isCancellation ? 'cancel' : 'update', entity: 'ServiceOrder', entityId: order._id,
+    ...(isCancellation ? { details: { reason: order.cancellationReason, cancelledAt: order.cancelledAt } } : {}),
+  });
   res.json(order);
 });
 
-async function deletionInfo(order, session = null) {
-  const financial = await require('../models/FinancialEntry').exists({ companyId: order.companyId, relatedServiceOrderId: order._id }).session(session);
-  const appointment = await require('../models/Appointment').exists({ companyId: order.companyId, serviceOrderId: order._id }).session(session);
-  const reasons = [];
-  if (order.materialsUsed?.length) reasons.push('Materiais usados');
-  if (appointment) reasons.push('Agendamentos vinculados');
-  if (financial) reasons.push('Lançamentos financeiros vinculados');
-  return { canDelete: reasons.length === 0, reasons, status: order.status };
-}
-
 const checkDeletion = asyncHandler(async (req, res) => {
-  const order = await ServiceOrder.findOne({ _id: req.params.id, companyId: req.user.companyId }).select('companyId status materialsUsed').lean();
+  const order = await ServiceOrder.findOne({ _id: req.params.id, companyId: req.user.companyId }).select('companyId status').lean();
   if (!order) throw v.httpError(404, 'Ordem de serviço não encontrada.');
-  res.json(await deletionInfo(order));
+  res.json({ canDelete: false, reasons: ['Ordens de serviço são registros operacionais e não podem ser excluídas permanentemente. Cancele a OS informando o motivo para preservar o histórico.'], status: order.status });
 });
 
 const remove = asyncHandler(async (req, res) => {
-  let order;
-  try {
-    order = await transaction(async (session) => {
-      const order = await ServiceOrder.findOneAndDelete({ _id: req.params.id, companyId: req.user.companyId }).session(session);
-      if (!order) throw v.httpError(404, 'Ordem de serviço não encontrada.');
-      const info = await deletionInfo(order, session);
-      if (!info.canDelete) throw Object.assign(v.httpError(409, 'Esta OS possui vínculos e não pode ser excluída. Cancele a OS para preservar o histórico.'), { deletionInfo: info });
-      return order;
-    });
-  } catch (error) {
-    if (error.deletionInfo) return res.status(409).json({ error: error.message, code: 'OS_HAS_LINKS', ...error.deletionInfo });
-    throw error;
-  }
-  await logAction({ companyId: req.user.companyId, userId: req.user._id, action: 'delete', entity: 'ServiceOrder', entityId: order._id });
-  res.status(204).end();
+  const exists = await ServiceOrder.exists({ _id: req.params.id, companyId: req.user.companyId });
+  if (!exists) throw v.httpError(404, 'Ordem de serviço não encontrada.');
+  throw v.httpError(409, 'A exclusão permanente de ordens de serviço foi desativada. Para encerrar a OS, use Cancelar OS e informe o motivo.');
 });
 
 const checklistTemplate = asyncHandler(async (req, res) => {

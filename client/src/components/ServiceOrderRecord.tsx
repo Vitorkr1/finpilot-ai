@@ -4,6 +4,7 @@ import './service-orders.css'
 
 export function ServiceOrderRecord({ order }: { order: ServiceOrder }) {
   return <div className="os-record">
+    {order.status === 'cancelada' && <div className="os-pending is-resolved"><h4>Motivo do cancelamento</h4><p>{order.cancellationReason || 'Motivo não registrado em cancelamentos antigos.'}</p><small>Cancelada em {formatDateTime(order.cancelledAt)}{order.cancelledByName ? ` · Responsável: ${order.cancelledByName}` : ''}</small></div>}
     {order.deletedTechnicianName && <p className="mb-3 text-xs text-slate-500">Responsável registrado: {order.deletedTechnicianName} · membro excluído da equipe</p>}
     <dl className="os-dates">
       <div><dt>Data e hora do chamado</dt><dd>{formatDateTime(order.calledAt || order.createdAt)}</dd>{!order.calledAt && <small>Data de cadastro da OS</small>}</div>

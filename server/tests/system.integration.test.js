@@ -109,7 +109,7 @@ test('OS antiga preserva a data original e continua aceitando checklist sem exig
   const updated=await call('PATCH',url,finance,{calledAt:'2026-10-01T09:00:00Z',serviceDescription:'Atendimento registrado depois',finishedAt:'2026-10-01T14:00:00Z'});assert.equal(updated.status,200);
 });
 
-test('exclusão de OS sem vínculos exige admin/financeiro e não cruza empresas',async()=>{
+test('exclusão permanente de OS é bloqueada e não cruza empresas',async()=>{
   const own=await ServiceOrder.create({companyId:a._id,clientId:client._id,technicianId:tech.user._id});
   const url='/service-orders/'+own._id;
   for(const actor of [null,tech,superAdmin]){
@@ -122,10 +122,9 @@ test('exclusão de OS sem vínculos exige admin/financeiro e não cruza empresas
   for(const actor of [admin,finance]){
     const record=actor===admin?own:await ServiceOrder.create({companyId:a._id,clientId:client._id});
     const path='/service-orders/'+record._id,check=await call('GET',path+'/deletion-check',actor);
-    assert.equal(check.status,200);assert.equal(check.headers.get('cache-control'),'no-store');assert.equal(check.data.canDelete,true);assert.deepEqual(check.data.reasons,[]);
-    assert.equal((await call('DELETE',path,actor)).status,204);assert.equal(await ServiceOrder.exists({_id:record._id}),null);
-    assert.equal((await call('DELETE',path,actor)).status,404);
-    assert.ok(await mongoose.model('AuditLog').exists({entityId:record._id,entity:'ServiceOrder',action:'delete'}));
+    assert.equal(check.status,200);assert.equal(check.headers.get('cache-control'),'no-store');assert.equal(check.data.canDelete,false);
+    assert.equal((await call('DELETE',path,actor)).status,409);assert.ok(await ServiceOrder.exists({_id:record._id}));
+    assert.equal(await mongoose.model('AuditLog').countDocuments({entityId:record._id,entity:'ServiceOrder',action:'delete'}),0);
   }
 });
 test('materiais, agendamento e financeiro bloqueiam exclusão da OS e permitem cancelar sem perder vínculos',async()=>{
@@ -141,9 +140,12 @@ test('materiais, agendamento e financeiro bloqueiam exclusão da OS e permitem c
       const r=await call('POST','/financial-entries',finance,{type:'receita',description:'Serviço vinculado',amount:100,dueDate:'2026-11-03',relatedServiceOrderId:String(record._id)});assert.equal(r.status,201);related=r.data;
     }
     const check=await call('GET',path+'/deletion-check',admin);assert.equal(check.status,200);assert.equal(check.data.canDelete,false);assert.equal(check.data.reasons.length,1);
-    const blocked=await call('DELETE',path,finance);assert.equal(blocked.status,409);assert.equal(blocked.data.code,'OS_HAS_LINKS');assert.equal(blocked.data.canDelete,false);assert.deepEqual(blocked.data.reasons,check.data.reasons);
-    const cancelled=await call('PATCH',path,finance,{status:'cancelada'});assert.equal(cancelled.status,200);assert.equal(cancelled.data.status,'cancelada');
+    const blocked=await call('DELETE',path,finance);assert.equal(blocked.status,409);
+    const missingReason=await call('PATCH',path,finance,{status:'cancelada'});assert.equal(missingReason.status,400);
+    const cancelled=await call('PATCH',path,finance,{status:'cancelada',cancellationReason:'Cliente desistiu do serviço'});assert.equal(cancelled.status,200);assert.equal(cancelled.data.status,'cancelada');
+    assert.equal(cancelled.data.cancellationReason,'Cliente desistiu do serviço');assert.ok(cancelled.data.cancelledAt);assert.equal(cancelled.data.cancelledByName,finance.user.name);
     assert.equal((await call('GET',path+'/deletion-check',admin)).data.status,'cancelada');assert.equal((await call('DELETE',path,admin)).status,409);
+    assert.ok(await mongoose.model('AuditLog').exists({entityId:record._id,entity:'ServiceOrder',action:'cancel','details.reason':'Cliente desistiu do serviço'}));
     if(kind==='materials'){assert.equal((await StockItem.findById(related._id)).quantity,4);assert.equal((await ServiceOrder.findById(record._id)).materialsUsed.length,1);}
     else assert.ok(await mongoose.model(kind==='appointments'?'Appointment':'FinancialEntry').exists({_id:related._id}));
     assert.equal(await mongoose.model('AuditLog').countDocuments({entityId:record._id,entity:'ServiceOrder',action:'delete'}),0);
@@ -151,9 +153,9 @@ test('materiais, agendamento e financeiro bloqueiam exclusão da OS e permitem c
 });
 test('vínculo criado depois da conferência também impede excluir a OS',async()=>{
   const record=await ServiceOrder.create({companyId:a._id,clientId:client._id}),path='/service-orders/'+record._id;
-  assert.equal((await call('GET',path+'/deletion-check',admin)).data.canDelete,true);
+  assert.equal((await call('GET',path+'/deletion-check',admin)).data.canDelete,false);
   const entry=await call('POST','/financial-entries',finance,{type:'despesa',description:'Criado após a conferência',amount:20,dueDate:'2026-11-03',relatedServiceOrderId:String(record._id)});assert.equal(entry.status,201);
-  const blocked=await call('DELETE',path,admin);assert.equal(blocked.status,409);assert.equal(blocked.data.code,'OS_HAS_LINKS');assert.ok(blocked.data.reasons.includes('Lançamentos financeiros vinculados'));
+  const blocked=await call('DELETE',path,admin);assert.equal(blocked.status,409);
   assert.ok(await ServiceOrder.exists({_id:record._id}));assert.ok(await mongoose.model('FinancialEntry').exists({_id:entry.data._id}));
 });
 test('exclusão concorrente com agendamento ou financeiro não deixa vínculos órfãos',async()=>{
@@ -161,8 +163,7 @@ test('exclusão concorrente com agendamento ou financeiro não deixa vínculos �
     const record=await ServiceOrder.create({companyId:a._id,clientId:client._id});
     const body=type==='appointments'?{technicianId:String(tech.user._id),serviceOrderId:String(record._id),date:'2026-11-04',startTime:'10:00',endTime:'11:00'}:{type:'receita',description:'Vínculo concorrente',amount:50,dueDate:'2026-11-03',relatedServiceOrderId:String(record._id)};
     const [removed,created]=await Promise.all([call('DELETE','/service-orders/'+record._id,admin),call('POST','/'+type,finance,body)]);
-    if(removed.status===204){assert.equal(created.status,400);assert.equal(await ServiceOrder.exists({_id:record._id}),null);}
-    else{assert.equal(removed.status,409);assert.equal(removed.data.code,'OS_HAS_LINKS');assert.equal(created.status,201);assert.ok(await ServiceOrder.exists({_id:record._id}));}
+    assert.equal(removed.status,409);assert.equal(created.status,201);assert.ok(await ServiceOrder.exists({_id:record._id}));
   }
 });
 
@@ -577,8 +578,7 @@ test('técnico consulta estoque, mas não altera saldo ou exclui itens arbitrari
 test('exclusão concorrente com consumo não apaga histórico nem perde saldo',async()=>{
   const o=await ServiceOrder.create({companyId:a._id,clientId:client._id});const stock=await StockItem.create({companyId:a._id,name:'Concorrente',quantity:1});
   const results=await Promise.all([call('DELETE','/service-orders/'+o._id,admin),call('POST','/service-orders/'+o._id+'/materials',admin,{stockItemId:String(stock._id),qty:1})]);
-  if(results[0].status===204){assert.equal(results[1].status,404);assert.equal((await StockItem.findById(stock._id)).quantity,1);}
-  else{assert.equal(results[0].status,409);assert.equal(results[1].status,201);assert.equal((await ServiceOrder.findById(o._id)).materialsUsed.length,1);}
+  assert.equal(results[0].status,409);assert.equal(results[1].status,201);assert.equal((await StockItem.findById(stock._id)).quantity,0);assert.equal((await ServiceOrder.findById(o._id)).materialsUsed.length,1);
 });
 test('cliente não fica órfão quando criação de orçamento disputa com exclusão',async()=>{
   const c=await Client.create({companyId:a._id,name:'Concorrente'});
