@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
-import type { PendingReason, ServiceOrder, ServiceOrderStatus } from '../lib/types'
+import type { Client, PendingReason, ServiceOrder, ServiceOrderStatus, User } from '../lib/types'
 import { deviceTimeZone, ORDER_STATUS, PENDING_REASONS, toIsoDateTime, toLocalDateTime } from '../lib/serviceOrders'
 import './service-orders.css'
 
@@ -8,17 +8,28 @@ interface Props {
   order: ServiceOrder
   clientName: string
   management: boolean
+  clients: Client[]
+  technicians: User[]
   initialStatus?: ServiceOrderStatus
   onClose: () => void
   onSaved: (order: ServiceOrder) => void
 }
 
-export function ServiceOrderEditor({ order, clientName, management, initialStatus, onClose, onSaved }: Props) {
+const SEGMENTS = [
+  ['eletrica', 'Elétrica'], ['solar', 'Energia Solar'], ['ar_condicionado', 'Ar-condicionado'],
+  ['seguranca', 'Segurança Eletrônica'], ['manutencao', 'Manutenção'], ['outro', 'Outro'],
+]
+
+export function ServiceOrderEditor({ order, clientName, management, clients, technicians, initialStatus, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const inFlight = useRef(false)
   const [draft, setDraft] = useState(() => {
     const status = initialStatus || order.status
     return {
+      clientId: order.clientId,
+      segment: order.segment,
+      technicianId: order.technicianId || '',
+      laborHours: String(order.laborHours),
       calledAt: toLocalDateTime(order.calledAt || order.createdAt),
       requestDescription: order.requestDescription || '',
       startedAt: toLocalDateTime(order.startedAt || (status === 'em_andamento' && !order.finishedAt ? new Date().toISOString() : null)),
@@ -59,7 +70,7 @@ export function ServiceOrderEditor({ order, clientName, management, initialStatu
     setSaving(true); setError('')
     try {
       const payload = {
-        ...(management ? { calledAt: toIsoDateTime(draft.calledAt, order.calledAt || order.createdAt), requestDescription: draft.requestDescription } : {}),
+        ...(management ? { clientId: draft.clientId, segment: draft.segment, ...(draft.technicianId !== (order.technicianId || '') ? { technicianId: draft.technicianId || null } : {}), laborHours: Number(draft.laborHours), calledAt: toIsoDateTime(draft.calledAt, order.calledAt || order.createdAt), requestDescription: draft.requestDescription } : {}),
         startedAt: toIsoDateTime(draft.startedAt, order.startedAt),
         finishedAt: toIsoDateTime(draft.finishedAt, order.finishedAt),
         serviceDescription: draft.serviceDescription, hasPending: draft.hasPending,
@@ -74,8 +85,14 @@ export function ServiceOrderEditor({ order, clientName, management, initialStatu
   }
 
   return <dialog ref={dialog} className="os-editor" aria-labelledby="os-editor-title" onCancel={event => { event.preventDefault(); close() }}>
-    <div className="os-editor-heading"><div><h2 id="os-editor-title">Registro do atendimento</h2><p>{clientName} · OS {order._id.slice(-6).toUpperCase()}</p></div><button type="button" className="secondary-button" disabled={saving} onClick={close}>Fechar</button></div>
+    <div className="os-editor-heading"><div><h2 id="os-editor-title">Editar ordem de serviço</h2><p>{clientName} · OS {order._id.slice(-6).toUpperCase()}</p></div><button type="button" className="secondary-button" disabled={saving} onClick={close}>Fechar</button></div>
     <form onSubmit={save}>
+      {management && <fieldset disabled={saving}><legend>Dados da ordem</legend><div className="os-form-grid">
+        <label className="form-field"><span>Cliente</span><select value={draft.clientId} disabled={Boolean(order.budgetId)} onChange={event => setDraft({ ...draft, clientId: event.target.value })}>{!clients.some(client => client._id === draft.clientId) && <option value={draft.clientId}>{clientName}</option>}{clients.map(client => <option key={client._id} value={client._id}>{client.name}</option>)}</select></label>
+        <label className="form-field"><span>Segmento</span><select value={draft.segment} onChange={event => setDraft({ ...draft, segment: event.target.value })}>{SEGMENTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="form-field"><span>Técnico responsável</span><select value={draft.technicianId} onChange={event => setDraft({ ...draft, technicianId: event.target.value })}><option value="">Sem técnico atribuído</option>{order.deletedTechnicianName && draft.technicianId && <option value={draft.technicianId}>{order.deletedTechnicianName} (excluído)</option>}{technicians.map(technician => <option key={technician._id} value={technician._id}>{technician.name}</option>)}</select></label>
+        <label className="form-field"><span>Horas registradas</span><input type="number" min="0" step="0.01" required value={draft.laborHours} onChange={event => setDraft({ ...draft, laborHours: event.target.value })} /></label>
+      </div>{order.budgetId && <p className="os-editor-note">O cliente desta OS está vinculado a um orçamento e não pode ser alterado.</p>}</fieldset>}
       <fieldset disabled={saving}><legend>Chamado</legend>
         <div className="os-form-grid">
           <label className="form-field"><span>Data e hora do chamado</span><input type="datetime-local" step="1" required value={draft.calledAt} disabled={!management} onChange={event => setDraft({ ...draft, calledAt: event.target.value })} /></label>
@@ -102,7 +119,7 @@ export function ServiceOrderEditor({ order, clientName, management, initialStatu
       </fieldset>
       {draft.hasPending && draft.status === 'concluida' && <p className="os-error" role="alert">Há uma pendência em aberto. Resolva a pendência ou mantenha a OS aberta ou em andamento.</p>}
       {error && <p className="os-error" role="alert">{error}</p>}
-      <div className="os-editor-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Cancelar</button><button type="submit" className="primary-button" disabled={saving || (draft.hasPending && draft.status === 'concluida')}>{saving ? 'Salvando…' : 'Salvar atendimento'}</button></div>
+      <div className="os-editor-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Cancelar</button><button type="submit" className="primary-button" disabled={saving || (draft.hasPending && draft.status === 'concluida')}>{saving ? 'Salvando…' : 'Salvar alterações'}</button></div>
     </form>
   </dialog>
 }

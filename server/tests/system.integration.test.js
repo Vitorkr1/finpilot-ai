@@ -50,6 +50,21 @@ before(async()=>{
 });
 after(async()=>{if(server)await new Promise(resolve=>server.close(resolve));await mongoose.disconnect();if(mongo)await mongo.stop();});
 
+test('admin edita dados da OS sem permitir cliente de outra empresa ou alteração pelo técnico', async () => {
+  const secondClient = await Client.create({ companyId: a._id, name: 'Cliente corrigido' });
+  const created = await call('POST', '/service-orders', admin, { clientId: String(client._id), segment: 'outro' });
+  assert.equal(created.status, 201);
+  const url = '/service-orders/' + created.data._id;
+  assert.equal((await call('PATCH', url, tech, { clientId: String(secondClient._id) })).status, 403);
+  assert.equal((await call('PATCH', url, admin, { clientId: String(foreignClient._id) })).status, 400);
+  const updated = await call('PATCH', url, finance, { clientId: String(secondClient._id), segment: 'eletrica', laborHours: 2.5, requestDescription: 'Chamado corrigido' });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.clientId, String(secondClient._id));
+  assert.equal(updated.data.segment, 'eletrica');
+  assert.equal(updated.data.laborHours, 2.5);
+  assert.equal(updated.data.requestDescription, 'Chamado corrigido');
+});
+
 test('chamado e execução da OS persistem e aparecem para financeiro, técnico e histórico',async()=>{
   const r=await call('POST','/service-orders',finance,{clientId:String(client._id),technicianId:String(tech.user._id),calledAt:'2026-11-01T08:30:00-03:00',requestDescription:'  Verificar ar-condicionado  '});
   assert.equal(r.status,201);assert.equal(r.data.calledAt,'2026-11-01T11:30:00.000Z');assert.equal(r.data.requestDescription,'Verificar ar-condicionado');

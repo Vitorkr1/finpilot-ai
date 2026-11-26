@@ -26,6 +26,8 @@ const createSchema = z.object({
 }).strict();
 
 const updateSchema = z.object({
+  clientId: v.objectId.optional(),
+  segment: z.enum(['eletrica', 'solar', 'ar_condicionado', 'seguranca', 'manutencao', 'outro']).optional(),
   technicianId: v.objectId.nullable().optional(),
   status: z.enum(['aberta', 'em_andamento', 'concluida', 'cancelada']).optional(),
   cancellationReason: z.string().trim().max(2000).optional(),
@@ -81,7 +83,7 @@ const create = asyncHandler(async (req, res) => {
 
 const update = asyncHandler(async (req, res) => {
   const { expectedUpdatedAt, ...data } = updateSchema.parse(req.body);
-  if (req.user.role === 'tecnico' && ['technicianId', 'laborHours', 'calledAt', 'requestDescription'].some((key) => key in data)) throw v.httpError(403, 'Técnicos podem registrar a execução, o checklist e as pendências das próprias ordens. Os dados do chamado e a atribuição são alterados pela administração.');
+  if (req.user.role === 'tecnico' && ['clientId', 'segment', 'technicianId', 'laborHours', 'calledAt', 'requestDescription'].some((key) => key in data)) throw v.httpError(403, 'Técnicos podem registrar a execução, o checklist e as pendências das próprias ordens. Os dados do chamado e a atribuição são alterados pela administração.');
 
   const scope = { _id: req.params.id, companyId: req.user.companyId, ...(req.user.role === 'tecnico' ? { technicianId: req.user._id } : {}) };
   const current = await ServiceOrder.findOne(scope).lean();
@@ -100,6 +102,17 @@ const update = asyncHandler(async (req, res) => {
     patch.cancelledAt = new Date();
     patch.cancelledBy = req.user._id;
     patch.cancelledByName = req.user.name || req.user.email || 'Usuário não identificado';
+  }
+
+  if (data.clientId && String(data.clientId) !== String(current.clientId)) {
+    if (current.budgetId) throw v.httpError(409, 'Esta OS veio de um orçamento. O cliente não pode ser alterado.');
+    const [appointment, financial] = await Promise.all([
+      require('../models/Appointment').exists({ companyId: req.user.companyId, serviceOrderId: current._id }),
+      require('../models/FinancialEntry').exists({ companyId: req.user.companyId, relatedServiceOrderId: current._id }),
+    ]);
+    if (appointment || financial) throw v.httpError(409, 'Esta OS possui agendamento ou lançamento financeiro vinculado. O cliente não pode ser alterado.');
+    const client = await Client.findOne({ _id: data.clientId, companyId: req.user.companyId });
+    if (!client) throw v.httpError(400, 'Cliente não encontrado nesta empresa');
   }
 
   if (data.technicianId) {
