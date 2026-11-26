@@ -83,7 +83,8 @@ const create = asyncHandler(async (req, res) => {
 
 const update = asyncHandler(async (req, res) => {
   const { expectedUpdatedAt, ...data } = updateSchema.parse(req.body);
-  if (req.user.role === 'tecnico' && ['clientId', 'segment', 'technicianId', 'laborHours', 'calledAt', 'requestDescription'].some((key) => key in data)) throw v.httpError(403, 'Técnicos podem registrar a execução, o checklist e as pendências das próprias ordens. Os dados do chamado e a atribuição são alterados pela administração.');
+  if (req.user.role === 'tecnico' && ['clientId', 'segment', 'technicianId', 'laborHours', 'calledAt', 'requestDescription'].some((key) => key in data)) throw v.httpError(403, 'Técnicos podem registrar a execução, o checklist e as pendências das próprias ordens. Os dados do chamado e a atribuição são alterados pelo administrador.');
+  if (req.user.role === 'financeiro' && ['clientId', 'segment', 'technicianId', 'laborHours', 'calledAt', 'requestDescription'].some((key) => key in data)) throw v.httpError(403, 'A edição dos dados da OS é exclusiva do administrador. O financeiro pode registrar o atendimento.');
 
   const scope = { _id: req.params.id, companyId: req.user.companyId, ...(req.user.role === 'tecnico' ? { technicianId: req.user._id } : {}) };
   const current = await ServiceOrder.findOne(scope).lean();

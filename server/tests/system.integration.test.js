@@ -57,7 +57,8 @@ test('admin edita dados da OS sem permitir cliente de outra empresa ou alteraç�
   const url = '/service-orders/' + created.data._id;
   assert.equal((await call('PATCH', url, tech, { clientId: String(secondClient._id) })).status, 403);
   assert.equal((await call('PATCH', url, admin, { clientId: String(foreignClient._id) })).status, 400);
-  const updated = await call('PATCH', url, finance, { clientId: String(secondClient._id), segment: 'eletrica', laborHours: 2.5, requestDescription: 'Chamado corrigido' });
+  assert.equal((await call('PATCH', url, finance, { clientId: String(secondClient._id) })).status, 403);
+  const updated = await call('PATCH', url, admin, { clientId: String(secondClient._id), segment: 'eletrica', laborHours: 2.5, requestDescription: 'Chamado corrigido' });
   assert.equal(updated.status, 200);
   assert.equal(updated.data.clientId, String(secondClient._id));
   assert.equal(updated.data.segment, 'eletrica');
@@ -121,7 +122,7 @@ test('OS antiga preserva a data original e continua aceitando checklist sem exig
   await ServiceOrder.collection.insertOne({_id:id,companyId:a._id,clientId:client._id,status:'concluida',createdAt,updatedAt:createdAt,__v:0,checklist:[],photos:[],materialsUsed:[],laborHours:0});
   const url='/service-orders/'+id,read=await call('GET',url,admin);assert.equal(read.status,200);assert.equal(read.data.calledAt,null);assert.equal(read.data.createdAt,createdAt.toISOString());
   assert.equal((await call('PATCH',url,admin,{checklist:[{item:'Verificado',done:true}]})).status,200);
-  const updated=await call('PATCH',url,finance,{calledAt:'2026-10-01T09:00:00Z',serviceDescription:'Atendimento registrado depois',finishedAt:'2026-10-01T14:00:00Z'});assert.equal(updated.status,200);
+  const updated=await call('PATCH',url,admin,{calledAt:'2026-10-01T09:00:00Z',serviceDescription:'Atendimento registrado depois',finishedAt:'2026-10-01T14:00:00Z'});assert.equal(updated.status,200);
 });
 
 test('exclusão permanente de OS é bloqueada e não cruza empresas',async()=>{

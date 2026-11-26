@@ -23,6 +23,7 @@ const errorText = (error: unknown, fallback: string) => (error as { response?: {
 export function ServiceOrdersPage() {
   const { user } = useAuth()
   const management = user?.role === 'admin' || user?.role === 'financeiro'
+  const canEditOrder = user?.role === 'admin'
   const [technicians, setTechnicians] = useState<User[]>([])
   const [technicianId, setTechnicianId] = useState('')
   const [pending, setPending] = useState<string | null>(null)
@@ -248,7 +249,7 @@ export function ServiceOrdersPage() {
                     </p>
                   </div>
                   <div className="os-card-controls">
-                  {management && <label>Técnico<select aria-label="Atribuir técnico à ordem" value={order.technicianId || ''} disabled={pending !== null} onChange={async (e) => {
+                  {canEditOrder && <label>Técnico<select aria-label="Atribuir técnico à ordem" value={order.technicianId || ''} disabled={pending !== null} onChange={async (e) => {
                     setPending(order._id); setError(null)
                     try { await api.patch(`/service-orders/${order._id}`, { technicianId: e.target.value || null }); await loadData() }
                     catch { setError('Não foi possível atribuir o técnico.') }
@@ -282,7 +283,7 @@ export function ServiceOrdersPage() {
                 </div>
                 <ServiceOrderRecord order={order} />
                 <div className="os-order-actions">
-                  <button type="button" className="secondary-button" disabled={pending !== null} onClick={() => void openEditor(order._id)}>{management ? 'Editar OS' : 'Registrar atendimento'}</button>
+                  <button type="button" className="secondary-button" disabled={pending !== null} onClick={() => void openEditor(order._id)}>{canEditOrder ? 'Editar OS' : 'Registrar atendimento'}</button>
                   {management && order.status !== 'cancelada' && <button type="button" className="os-danger-outline" aria-label={`Cancelar OS ${order._id.slice(-6).toUpperCase()}`} disabled={pending !== null} onClick={() => { setError(null); setSuccess(''); setDeleting(order) }}>Cancelar OS</button>}
                 </div>
                 <h4 className="os-checklist-title">CHECKLIST</h4>
@@ -337,7 +338,7 @@ export function ServiceOrdersPage() {
             ))}
         </div>
       )}
-      {editing && <ServiceOrderEditor order={editing.order} initialStatus={editing.initialStatus} clientName={clientName(editing.order.clientId)} management={management} clients={clients} technicians={technicians} onClose={() => setEditing(null)} onSaved={updated => {
+      {editing && <ServiceOrderEditor order={editing.order} initialStatus={editing.initialStatus} clientName={clientName(editing.order.clientId)} management={canEditOrder} clients={clients} technicians={technicians} onClose={() => setEditing(null)} onSaved={updated => {
         setOrders(current => current.map(order => order._id === updated._id ? updated : order))
         setEditing(null); setSuccess('OS atualizada. As informações estão disponíveis na lista e no histórico do cliente.')
       }} />}

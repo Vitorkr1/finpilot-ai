@@ -99,7 +99,7 @@ export function ServiceOrderEditor({ order, clientName, management, clients, tec
           <label className="form-field"><span>Status da OS</span><select value={draft.status} onChange={event => changeStatus(event.target.value as ServiceOrderStatus)}>{Object.entries(ORDER_STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <label className="form-field os-full"><span>Descrição do chamado</span><textarea rows={2} maxLength={4000} disabled={!management} value={draft.requestDescription} onChange={event => setDraft({ ...draft, requestDescription: event.target.value })} /></label>
         </div>
-        {!management && <p className="os-editor-note">A data e a descrição do chamado são ajustadas pelo admin ou financeiro.</p>}
+        {!management && <p className="os-editor-note">A data e a descrição do chamado são ajustadas pelo administrador.</p>}
       </fieldset>
       <fieldset disabled={saving}><legend>Execução do serviço</legend>
         <div className="os-form-grid">
