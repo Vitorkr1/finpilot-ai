@@ -8,6 +8,7 @@ const stockItemSchema = new mongoose.Schema(
     quantity: { type: Number, required: true, default: 0, min: 0 },
     minQuantity: { type: Number, default: 0, min: 0 },
     unit: { type: String, default: 'un', trim: true },
+    unitPrice: { type: Number, default: null, min: 0 },
   },
   { timestamps: true }
 );

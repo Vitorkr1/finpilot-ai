@@ -510,6 +510,11 @@ test('desativar técnico revoga sessões e interrompe a rota imediatamente',asyn
 });
 test('estoque: CRUD e bloqueio de exclusão de material já consumido',async()=>{
   const r=await call('POST','/stock-items',admin,{name:'Conector',quantity:8,minQuantity:2,unit:'un'});assert.equal(r.status,201);
+  assert.equal(r.data.unitPrice,null);
+  assert.equal((await call('PATCH','/stock-items/'+r.data._id,admin,{unitPrice:12.345})).status,400);
+  const priced=await call('PATCH','/stock-items/'+r.data._id,admin,{unitPrice:12.50});assert.equal(priced.status,200);assert.equal(priced.data.unitPrice,12.50);
+  const quoted=await call('POST','/budgets',admin,{clientId:String(client._id),items:[{description:priced.data.name,qty:2,unitPrice:priced.data.unitPrice}]});assert.equal(quoted.status,201);assert.equal(quoted.data.total,25);
+  assert.equal((await StockItem.findById(r.data._id)).quantity,8);
   assert.equal((await call('PATCH','/stock-items/'+r.data._id,other,{quantity:999})).status,404);
   assert.equal((await call('PATCH','/stock-items/'+r.data._id,admin,{quantity:-1})).status,400);
   assert.equal((await call('PATCH','/stock-items/'+r.data._id,admin,{quantity:6})).status,200);

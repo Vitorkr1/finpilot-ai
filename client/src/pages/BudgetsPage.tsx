@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { AppLayout } from '../components/AppLayout'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
-import type { Budget, BudgetItem, Client, BudgetStatus } from '../lib/types'
+import type { Budget, BudgetItem, Client, BudgetStatus, StockItem } from '../lib/types'
 
 const STATUS_LABEL: Record<BudgetStatus, string> = {
   rascunho: 'Rascunho',
@@ -23,6 +23,7 @@ export function BudgetsPage() {
   const [statusFilter, setStatusFilter] = useState('todos')
   const [budgets, setBudgets] = useState<Budget[]>([])
   const [clients, setClients] = useState<Client[]>([])
+  const [stockItems, setStockItems] = useState<StockItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [clientId, setClientId] = useState('')
@@ -38,12 +39,14 @@ export function BudgetsPage() {
   async function loadData() {
     setLoading(true)
     try {
-      const [budgetsRes, clientsRes] = await Promise.all([
+      const [budgetsRes, clientsRes, stockRes] = await Promise.all([
         api.get<Budget[]>('/budgets'),
         api.get<Client[]>('/clients'),
+        company?.plan === 'pro' ? api.get<StockItem[]>('/stock-items') : Promise.resolve({ data: [] as StockItem[] }),
       ])
       setBudgets(budgetsRes.data)
       setClients(clientsRes.data)
+      setStockItems(stockRes.data)
       if (!clientId && clientsRes.data[0]) setClientId(clientsRes.data[0]._id)
     } catch {
       setError('Não foi possível carregar os orçamentos.')
@@ -140,7 +143,7 @@ export function BudgetsPage() {
     }
   }
 
-  const total = items.reduce((sum, it) => sum + it.qty * it.unitPrice, 0)
+  const total = items.reduce((sum, it) => sum + Math.round(it.qty * it.unitPrice * 100), 0) / 100
 
   return (
     <AppLayout>
@@ -196,6 +199,10 @@ export function BudgetsPage() {
         <div className="space-y-2">
           {items.map((item, index) => (
             <div key={index} className="flex flex-wrap gap-2">
+              <select aria-label={`Produto cadastrado ${index + 1}`} value="" onChange={(e) => {
+                const product = stockItems.find(stock => stock._id === e.target.value)
+                if (product) updateItem(index, { description: product.name, unitPrice: product.unitPrice ?? 0 })
+              }} className="min-w-[10rem] rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="">Selecionar do estoque (opcional)</option>{stockItems.map(stock => <option key={stock._id} value={stock._id}>{stock.name}{stock.unitPrice == null ? '' : ` · ${currency.format(stock.unitPrice)}`}</option>)}</select>
               <input
                 aria-label="Descrição"
                 placeholder="Descrição"
@@ -230,6 +237,7 @@ export function BudgetsPage() {
                 }
                 className="w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
+              <span className="self-center text-sm font-medium text-slate-700">{currency.format(Math.round(item.qty * item.unitPrice * 100) / 100)}</span>
               {items.length > 1 && (
                 <button
                   type="button"

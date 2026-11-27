@@ -5,6 +5,9 @@ import { Icon } from '../components/Icon'
 import { api } from '../lib/api'
 import type { StockItem } from '../lib/types'
 
+const emptyForm = { name: '', sku: '', quantity: '', minQuantity: '', unit: 'un', unitPrice: '' }
+const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+
 export function StockPage() {
   const { user } = useAuth()
   const management = user?.role === 'admin' || user?.role === 'financeiro'
@@ -14,13 +17,8 @@ export function StockPage() {
   const [items, setItems] = useState<StockItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState({
-    name: '',
-    sku: '',
-    quantity: '',
-    minQuantity: '',
-    unit: 'un',
-  })
+  const [form, setForm] = useState(emptyForm)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   async function loadItems() {
@@ -44,15 +42,18 @@ export function StockPage() {
     setSubmitting(true)
     setError(null)
     try {
-      await api.post('/stock-items', {
+      const payload = {
         ...form,
         quantity: Number(form.quantity || 0),
         minQuantity: Number(form.minQuantity || 0),
-      })
-      setForm({ name: '', sku: '', quantity: '', minQuantity: '', unit: 'un' })
+        unitPrice: form.unitPrice === '' ? null : Number(form.unitPrice),
+      }
+      if (editingId) await api.patch(`/stock-items/${editingId}`, payload)
+      else await api.post('/stock-items', payload)
+      setForm(emptyForm); setEditingId(null)
       await loadItems()
     } catch {
-      setError('Não foi possível criar o item de estoque.')
+      setError('Não foi possível salvar o item de estoque. Confira o preço e os demais dados.')
     } finally {
       setSubmitting(false)
     }
@@ -64,6 +65,12 @@ export function StockPage() {
     try { await api.delete(`/stock-items/${id}`); await loadItems() }
     catch (err: unknown) { setError((err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Não foi possível excluir o item.') }
     finally { setPending(null) }
+  }
+
+  function edit(item: StockItem) {
+    setEditingId(item._id)
+    setForm({ name: item.name, sku: item.sku || '', quantity: String(item.quantity), minQuantity: String(item.minQuantity), unit: item.unit, unitPrice: item.unitPrice == null ? '' : String(item.unitPrice) })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const lowCount = items.filter((i) => i.quantity <= i.minQuantity).length
@@ -83,7 +90,7 @@ export function StockPage() {
 
       {management && <form
         onSubmit={handleSubmit}
-        className="mb-8 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-5"
+        className="mb-8 grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-3 lg:grid-cols-6"
       >
         <label className="form-field">
           <span>Nome</span>
@@ -140,14 +147,16 @@ export function StockPage() {
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
         </label>
-        {error && <p className="sm:col-span-5 text-sm text-red-600">{error}</p>}
+        <label className="form-field"><span>Preço unitário (opcional)</span><input aria-label="Preço unitário" type="number" min="0" step="0.01" placeholder="R$ 0,00" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} /></label>
+        {error && <p className="sm:col-span-3 lg:col-span-6 text-sm text-red-600">{error}</p>}
         <button
           type="submit"
           disabled={submitting}
-          className="sm:col-span-5 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
+          className="rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
         >
-          {submitting ? 'Salvando...' : 'Adicionar item'}
+          {submitting ? 'Salvando...' : editingId ? 'Salvar alterações' : 'Adicionar item'}
         </button>
+        {editingId && <button type="button" className="secondary-button" onClick={() => { setEditingId(null); setForm(emptyForm) }}>Cancelar edição</button>}
       </form>}
       {error && <p role="alert" className="mb-4 text-sm text-red-600">{error}</p>}
 
@@ -184,6 +193,7 @@ export function StockPage() {
                 <th className="px-4 py-2">Nome</th>
                 <th className="px-4 py-2">SKU</th>
                 <th className="px-4 py-2">Quantidade</th>
+                <th className="px-4 py-2">Preço unitário</th>
                 <th className="px-4 py-2" />
               </tr>
             </thead>
@@ -208,7 +218,9 @@ export function StockPage() {
                       </div>
                     )}
                   </td>
+                  <td className="px-4 py-2">{item.unitPrice == null ? 'Não informado' : currency.format(item.unitPrice)}</td>
                   <td className="px-4 py-2 text-right">
+                    {management && <button type="button" disabled={pending === item._id} onClick={() => edit(item)} className="mr-3 text-brand-600 hover:underline">Editar</button>}
                     {management && <button
                       disabled={pending === item._id}
                       onClick={() => remove(item._id)}

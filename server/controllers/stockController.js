@@ -11,6 +11,7 @@ const stockItemSchema = z.object({
   quantity: v.quantity.optional(),
   minQuantity: v.quantity.optional(),
   unit: v.text(20).optional(),
+  unitPrice: v.money.nullable().optional(),
 });
 
 const list = asyncHandler(async (req, res) => {

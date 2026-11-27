@@ -67,6 +67,7 @@ export interface ServiceOrder {
   segment: string
   checklist: ChecklistItem[]
   photos: string[]
+  materialsUsed?: { stockItemId: string; qty: number }[]
   signatureUrl: string | null
   laborHours: number
   status: ServiceOrderStatus
@@ -106,6 +107,7 @@ export interface StockItem {
   quantity: number
   minQuantity: number
   unit: string
+  unitPrice?: number | null
 }
 
 export type FinancialEntryType = 'receita' | 'despesa'

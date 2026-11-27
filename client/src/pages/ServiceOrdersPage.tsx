@@ -7,7 +7,7 @@ import { DeleteServiceOrderDialog } from '../components/DeleteServiceOrderDialog
 import { api } from '../lib/api'
 import { downloadCsv, localDateISO } from '../lib/format'
 import { deviceTimeZone, ORDER_STATUS as STATUS_LABEL, serviceOrderCsvRows, toIsoDateTime, toLocalDateTime } from '../lib/serviceOrders'
-import type { Client, ServiceOrder, ServiceOrderStatus, User } from '../lib/types'
+import type { Client, ServiceOrder, ServiceOrderStatus, StockItem, User } from '../lib/types'
 
 const SEGMENTS = [
   { value: 'eletrica', label: 'Elétrica' },
@@ -21,7 +21,7 @@ const SEGMENTS = [
 const errorText = (error: unknown, fallback: string) => (error as { response?: { data?: { error?: string } } })?.response?.data?.error || fallback
 
 export function ServiceOrdersPage() {
-  const { user } = useAuth()
+  const { user, company } = useAuth()
   const management = user?.role === 'admin' || user?.role === 'financeiro'
   const canEditOrder = user?.role === 'admin'
   const [technicians, setTechnicians] = useState<User[]>([])
@@ -30,6 +30,8 @@ export function ServiceOrdersPage() {
   const [statusFilter, setStatusFilter] = useState('todos')
   const [orders, setOrders] = useState<ServiceOrder[]>([])
   const [clients, setClients] = useState<Client[]>([])
+  const [stockItems, setStockItems] = useState<StockItem[]>([])
+  const [materialDrafts, setMaterialDrafts] = useState<Record<string, { stockItemId: string; qty: string }>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [clientId, setClientId] = useState('')
@@ -45,12 +47,14 @@ export function ServiceOrdersPage() {
   async function loadData() {
     setLoading(true)
     try {
-      const [ordersRes, clientsRes] = await Promise.all([
+      const [ordersRes, clientsRes, stockRes] = await Promise.all([
         api.get<ServiceOrder[]>('/service-orders'),
         api.get<Client[]>('/clients'),
+        company?.plan === 'pro' ? api.get<StockItem[]>('/stock-items') : Promise.resolve({ data: [] as StockItem[] }),
       ])
       setOrders(ordersRes.data)
       setClients(clientsRes.data)
+      setStockItems(stockRes.data)
       if (!clientId && clientsRes.data[0]) setClientId(clientsRes.data[0]._id)
     } catch {
       setError('Não foi possível carregar as ordens de serviço.')
@@ -127,6 +131,19 @@ export function ServiceOrdersPage() {
         'Não foi possível enviar a foto. Verifique se o Cloudinary está configurado.',
       )
     }
+  }
+
+  async function useMaterial(orderId: string) {
+    const draft = materialDrafts[orderId]
+    const qty = Number(draft?.qty)
+    if (!draft?.stockItemId || !Number.isFinite(qty) || qty <= 0) { setError('Selecione um produto e informe uma quantidade maior que zero.'); return }
+    setPending(orderId); setError(null)
+    try {
+      await api.post(`/service-orders/${orderId}/materials`, { stockItemId: draft.stockItemId, qty })
+      setMaterialDrafts(current => ({ ...current, [orderId]: { stockItemId: '', qty: '1' } }))
+      await loadData()
+    } catch (err) { setError(errorText(err, 'Não foi possível registrar o material. Confira o saldo em estoque.')) }
+    finally { setPending(null) }
   }
 
   function clientName(id: string) {
@@ -282,6 +299,15 @@ export function ServiceOrdersPage() {
                   </div>
                 </div>
                 <ServiceOrderRecord order={order} />
+                <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                  <strong>Materiais usados</strong>
+                  {order.materialsUsed?.length ? <ul className="mt-2 space-y-1">{order.materialsUsed.map((material, index) => <li key={index}>{stockItems.find(item => item._id === material.stockItemId)?.name || 'Produto não disponível'}: {material.qty}</li>)}</ul> : <p className="mt-1 text-slate-500">Nenhum material registrado.</p>}
+                  {company?.plan === 'pro' && order.status !== 'cancelada' && <div className="mt-3 flex flex-wrap gap-2">
+                    <select aria-label={`Produto usado na OS ${order._id.slice(-6)}`} value={materialDrafts[order._id]?.stockItemId || ''} onChange={e => setMaterialDrafts(current => ({ ...current, [order._id]: { stockItemId: e.target.value, qty: current[order._id]?.qty || '1' } }))} className="rounded-lg border border-slate-300 p-2"><option value="">Selecione o produto</option>{stockItems.filter(item => item.quantity > 0).map(item => <option key={item._id} value={item._id}>{item.name} · disponível: {item.quantity} {item.unit}</option>)}</select>
+                    <input aria-label="Quantidade usada" type="number" min="0.01" step="any" value={materialDrafts[order._id]?.qty || '1'} onChange={e => setMaterialDrafts(current => ({ ...current, [order._id]: { stockItemId: current[order._id]?.stockItemId || '', qty: e.target.value } }))} className="w-24 rounded-lg border border-slate-300 p-2" />
+                    <button type="button" className="secondary-button" disabled={pending !== null || !materialDrafts[order._id]?.stockItemId} onClick={() => void useMaterial(order._id)}>Registrar uso</button>
+                  </div>}
+                </div>
                 <div className="os-order-actions">
                   <button type="button" className="secondary-button" disabled={pending !== null} onClick={() => void openEditor(order._id)}>{canEditOrder ? 'Editar OS' : 'Registrar atendimento'}</button>
                   {management && order.status !== 'cancelada' && <button type="button" className="os-danger-outline" aria-label={`Cancelar OS ${order._id.slice(-6).toUpperCase()}`} disabled={pending !== null} onClick={() => { setError(null); setSuccess(''); setDeleting(order) }}>Cancelar OS</button>}
