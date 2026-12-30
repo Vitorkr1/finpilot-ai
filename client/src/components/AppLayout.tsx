@@ -130,7 +130,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       >
         <Link to="/" className="brand-lockup">
           <span className="brand-mark">
-            <Icon name="spark" size={24} />
+            <img src="/favicon.svg" alt="" width={40} height={40} />
           </span>
           <span>
             cria<span className="brand-os">OS</span>
