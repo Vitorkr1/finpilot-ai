@@ -50,6 +50,24 @@ before(async()=>{
 });
 after(async()=>{if(server)await new Promise(resolve=>server.close(resolve));await mongoose.disconnect();if(mongo)await mongo.stop();});
 
+test('planos CriaOS aplicam preço e limite de técnicos sem alterar os planos antigos', async () => {
+  const created = await call('POST', '/companies', superAdmin, { name: 'Empresa de assinatura', email: 'assinatura@example.com', commercialPlan: 'equipe' });
+  assert.equal(created.status, 201);
+  assert.equal(created.data.company.plan, 'pro');
+  assert.equal(created.data.company.commercialPlan, 'equipe');
+  assert.equal(created.data.company.price, 90);
+  const subscriber = await sessionFor(await User.findById(created.data.adminUser._id));
+  for (let index = 0; index < 5; index++) {
+    const response = await call('POST', '/company-users', subscriber, { name: `Técnico ${index}`, email: `tecnico-assinatura-${index}@example.com`, role: 'tecnico' });
+    assert.equal(response.status, 201);
+  }
+  assert.equal((await call('POST', '/company-users', subscriber, { name: 'Técnico extra', email: 'extra-assinatura@example.com', role: 'tecnico' })).status, 403);
+  const upgraded = await call('PATCH', `/companies/${created.data.company._id}/plan`, superAdmin, { plan: 'pro', commercialPlan: 'escala' });
+  assert.equal(upgraded.status, 200);
+  assert.equal(upgraded.data.price, 180);
+  assert.equal((await call('POST', '/company-users', subscriber, { name: 'Técnico extra', email: 'extra-assinatura@example.com', role: 'tecnico' })).status, 201);
+});
+
 test('admin edita dados da OS sem permitir cliente de outra empresa ou alteração pelo técnico', async () => {
   const secondClient = await Client.create({ companyId: a._id, name: 'Cliente corrigido' });
   const created = await call('POST', '/service-orders', admin, { clientId: String(client._id), segment: 'outro' });

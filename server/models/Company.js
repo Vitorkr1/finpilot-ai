@@ -10,6 +10,7 @@ const companySchema = new mongoose.Schema(
     cnpj: { type: String, trim: true },
     segment: { type: String, enum: SEGMENTS, default: 'outro' },
     plan: { type: String, enum: PLANS, default: 'basic' },
+    commercialPlan: { type: String, enum: ['equipe', 'escala'], default: null },
     price: { type: Number, default: null },
     subscriptionStatus: { type: String, enum: SUBSCRIPTION_STATUSES, default: 'active' },
     nextDueDate: { type: Date },

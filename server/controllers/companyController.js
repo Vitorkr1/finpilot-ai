@@ -26,6 +26,7 @@ const createSchema = z.object({
   cnpj: v.text(40).optional(),
   segment: z.enum(['eletrica', 'solar', 'ar_condicionado', 'seguranca', 'manutencao', 'outro']).optional(),
   plan: z.enum(['basic', 'pro']).optional(),
+  commercialPlan: z.enum(['equipe', 'escala']).optional(),
 });
 
 // Espelha `admin.js create-company`: cria a empresa e o primeiro usuário admin,
@@ -40,7 +41,9 @@ const create = asyncHandler(async (req, res) => {
       name: data.name,
       cnpj: data.cnpj,
       segment: data.segment || 'outro',
-      plan: data.plan || 'basic',
+      plan: data.commercialPlan ? 'pro' : data.plan || 'basic',
+      commercialPlan: data.commercialPlan || null,
+      price: data.commercialPlan === 'equipe' ? 90 : data.commercialPlan === 'escala' ? 180 : null,
       subscriptionStatus: 'active',
     }], { session });
     const [adminUser] = await User.create([{
@@ -73,12 +76,16 @@ const update = asyncHandler(async (req, res) => {
 });
 
 const setPlan = asyncHandler(async (req, res) => {
-  const { plan } = z.object({ plan: z.enum(['basic', 'pro']) }).parse(req.body);
+  const { plan, commercialPlan } = z.object({ plan: z.enum(['basic', 'pro']), commercialPlan: z.enum(['equipe', 'escala']).nullable().optional() }).parse(req.body);
+  if (commercialPlan && plan !== 'pro') throw v.httpError(400, 'Os planos comerciais CriaOS usam os recursos Pro.');
   const company = await transaction(async (session) => {
     const company = await Company.findOneAndUpdate({ _id: req.params.id }, { $inc: { userRevision: 1 } }, { new: true, session });
     if (!company) throw v.httpError(404, 'Empresa não encontrada.');
     if (plan === 'basic' && await User.countDocuments({ companyId: company._id, active: true }).session(session) > 3) throw v.httpError(409, 'Desative os acessos excedentes antes de mudar para Basic: o limite é de 3 usuários ativos.');
+    if (plan === 'pro' && commercialPlan === 'equipe' && await User.countDocuments({ companyId: company._id, active: true, role: 'tecnico' }).session(session) > 5) throw v.httpError(409, 'Desative os técnicos excedentes antes de escolher o plano Equipe.');
     company.plan = plan;
+    company.commercialPlan = plan === 'basic' ? null : commercialPlan ?? null;
+    if (commercialPlan) company.price = commercialPlan === 'equipe' ? 90 : 180;
     await company.save({ session });
     return company;
   });

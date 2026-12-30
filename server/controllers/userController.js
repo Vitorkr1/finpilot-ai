@@ -12,6 +12,18 @@ const v = require('../utils/validation');
 // Seção 5 do spec: Basic até 3 usuários por empresa, Pro até 30.
 const USER_LIMIT_BY_PLAN = { basic: 3, pro: 30 };
 
+async function assertUserCapacity(company, role, session) {
+  if (company.plan === 'pro' && company.commercialPlan === 'escala') return;
+  if (company.plan === 'pro' && company.commercialPlan === 'equipe') {
+    if (role !== 'tecnico') return;
+    const technicians = await User.countDocuments({ companyId: company._id, active: true, role: 'tecnico' }).session(session);
+    if (technicians >= 5) throw v.httpError(403, 'O plano Equipe permite até 5 técnicos ativos.');
+    return;
+  }
+  const count = await User.countDocuments({ companyId: company._id, active: true }).session(session);
+  if (count >= USER_LIMIT_BY_PLAN[company.plan]) throw v.httpError(403, 'Limite de usuários ativos do plano atingido.');
+}
+
 const createUserSchema = z.object({
   name: v.name,
   email: v.email,
@@ -34,8 +46,7 @@ const create = asyncHandler(async (req, res) => {
   const passwordHash = await User.hashPassword(tempPassword);
   const user = await transaction(async (session) => {
     const company = await Company.findOneAndUpdate({ _id: req.user.companyId }, { $inc: { userRevision: 1 } }, { new: true, session });
-    const count = await User.countDocuments({ companyId: company._id, active: true }).session(session);
-    if (count >= USER_LIMIT_BY_PLAN[company.plan]) throw v.httpError(403, `Limite de usuários do plano ${company.plan} atingido.`);
+    await assertUserCapacity(company, data.role, session);
     const [created] = await User.create([{ ...data, passwordHash, companyId: company._id }], { session });
     return created;
   });
@@ -58,8 +69,7 @@ const setActive = asyncHandler(async (req, res) => {
       if (admins <= 1) throw v.httpError(409, 'Mantenha pelo menos um administrador ativo na empresa.');
     }
     if (active && !current.active) {
-      const count = await User.countDocuments({ companyId: company._id, active: true }).session(session);
-      if (count >= USER_LIMIT_BY_PLAN[company.plan]) throw v.httpError(403, 'Limite de usuários ativos do plano atingido.');
+      await assertUserCapacity(company, current.role, session);
     }
     current.active = active;
     await current.save({ session });

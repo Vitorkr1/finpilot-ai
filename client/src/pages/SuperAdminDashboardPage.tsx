@@ -27,6 +27,7 @@ export function SuperAdminDashboardPage() {
     email: '',
     cnpj: '',
     plan: 'basic' as Plan,
+    commercialPlan: null as Company['commercialPlan'],
   })
   const [submitting, setSubmitting] = useState(false)
   const [createdInfo, setCreatedInfo] = useState<string | null>(null)
@@ -57,7 +58,7 @@ export function SuperAdminDashboardPage() {
       setCreatedInfo(
         `Empresa criada. Login do admin: ${data.adminUser.email} · senha temporária: ${data.tempPassword}`,
       )
-      setForm({ name: '', email: '', cnpj: '', plan: 'basic' })
+      setForm({ name: '', email: '', cnpj: '', plan: 'basic', commercialPlan: null })
       await loadCompanies()
     } catch {
       setError('Não foi possível criar a empresa. Verifique os dados.')
@@ -74,8 +75,9 @@ export function SuperAdminDashboardPage() {
     finally { setPending(false) }
   }
 
-  async function setPlan(id: string, plan: Plan) {
-    await runAction(() => api.patch(`/companies/${id}/plan`, { plan }))
+  async function setPlan(id: string, choice: string) {
+    const commercialPlan = choice === 'equipe' || choice === 'escala' ? choice : null
+    await runAction(() => api.patch(`/companies/${id}/plan`, { plan: commercialPlan ? 'pro' : choice, commercialPlan }))
   }
 
   async function markPaid(id: string) {
@@ -191,12 +193,14 @@ export function SuperAdminDashboardPage() {
           </label>
           <select
                       disabled={pending}
-            value={form.plan}
-            onChange={(e) => setForm({ ...form, plan: e.target.value as Plan })}
+            value={form.commercialPlan || form.plan}
+            onChange={(e) => { const value = e.target.value; setForm({ ...form, plan: value === 'equipe' || value === 'escala' ? 'pro' : value as Plan, commercialPlan: value === 'equipe' || value === 'escala' ? value : null }) }}
             className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm"
           >
             <option value="basic">Basic</option>
             <option value="pro">Pro</option>
+            <option value="equipe">CriaOS Equipe · R$ 90 · 5 técnicos</option>
+            <option value="escala">CriaOS Escala · R$ 180 · técnicos ilimitados</option>
           </select>
           <button
             type="submit"
@@ -236,12 +240,14 @@ export function SuperAdminDashboardPage() {
                     <td className="px-4 py-2">
                       <select
                       disabled={pending}
-                        value={c.plan}
-                        onChange={(e) => setPlan(c._id, e.target.value as Plan)}
+                        value={c.commercialPlan || c.plan}
+                        onChange={(e) => setPlan(c._id, e.target.value)}
                         className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs"
                       >
                         <option value="basic">Basic</option>
                         <option value="pro">Pro</option>
+                        <option value="equipe">CriaOS Equipe · R$ 90</option>
+                        <option value="escala">CriaOS Escala · R$ 180</option>
                       </select>
                     </td>
                     <td className="px-4 py-2">

@@ -8,6 +8,7 @@ export interface Company {
   cnpj?: string
   segment: string
   plan: Plan
+  commercialPlan?: 'equipe' | 'escala' | null
   price: number | null
   subscriptionStatus: SubscriptionStatus
   nextDueDate?: string
