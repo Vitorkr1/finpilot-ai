@@ -29,7 +29,7 @@ export function LoginPage() {
       <section className="login-story">
         <a href="https://www.criatech.online" className="brand-lockup">
           <span className="brand-mark">
-            <Icon name="spark" size={25} />
+            <img src="/favicon.svg" alt="" width={40} height={40} />
           </span>
           <span>
             cria<span className="brand-os">OS</span>
