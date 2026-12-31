@@ -9,19 +9,11 @@ const RouteSession = require('../models/RouteSession');
 const transaction = require('../utils/transaction');
 const v = require('../utils/validation');
 
-// Seção 5 do spec: Basic até 3 usuários por empresa, Pro até 30.
-const USER_LIMIT_BY_PLAN = { basic: 3, pro: 30 };
-
 async function assertUserCapacity(company, role, session) {
-  if (company.plan === 'pro' && company.commercialPlan === 'escala') return;
-  if (company.plan === 'pro' && company.commercialPlan === 'equipe') {
-    if (role !== 'tecnico') return;
-    const technicians = await User.countDocuments({ companyId: company._id, active: true, role: 'tecnico' }).session(session);
-    if (technicians >= 5) throw v.httpError(403, 'O plano Equipe permite até 5 técnicos ativos.');
-    return;
-  }
-  const count = await User.countDocuments({ companyId: company._id, active: true }).session(session);
-  if (count >= USER_LIMIT_BY_PLAN[company.plan]) throw v.httpError(403, 'Limite de usuários ativos do plano atingido.');
+  if (company.plan === 'pro' && company.commercialPlan !== 'equipe') return;
+  if (role !== 'tecnico') return;
+  const technicians = await User.countDocuments({ companyId: company._id, active: true, role: 'tecnico' }).session(session);
+  if (technicians >= 5) throw v.httpError(403, 'O plano Basic permite até 5 técnicos ativos.');
 }
 
 const createUserSchema = z.object({
@@ -156,4 +148,4 @@ const remove = asyncHandler(async (req, res) => {
   res.status(204).end();
 });
 
-module.exports = { list, listTechnicians, create, setActive, resetPassword, changeEmail, remove, USER_LIMIT_BY_PLAN };
+module.exports = { list, listTechnicians, create, setActive, resetPassword, changeEmail, remove };

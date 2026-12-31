@@ -86,7 +86,7 @@ export function CompanyUsersPage() {
       </p>
       <p className="mb-4 text-sm text-slate-500">
         Crie técnicos (para aparecer na Agenda), financeiro e outros admins.
-        Basic permite até 3 usuários ativos, Pro até 30.
+        Basic permite até 5 técnicos ativos; Pro permite técnicos ilimitados.
       </p>
 
       <form

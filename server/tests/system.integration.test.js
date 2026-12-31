@@ -50,11 +50,11 @@ before(async()=>{
 });
 after(async()=>{if(server)await new Promise(resolve=>server.close(resolve));await mongoose.disconnect();if(mongo)await mongo.stop();});
 
-test('planos CriaOS aplicam preço e limite de técnicos sem alterar os planos antigos', async () => {
-  const created = await call('POST', '/companies', superAdmin, { name: 'Empresa de assinatura', email: 'assinatura@example.com', commercialPlan: 'equipe' });
+test('Basic e Pro aplicam preços e limites de técnicos', async () => {
+  const created = await call('POST', '/companies', superAdmin, { name: 'Empresa de assinatura', email: 'assinatura@example.com', plan: 'basic', commercialPlan: null });
   assert.equal(created.status, 201);
-  assert.equal(created.data.company.plan, 'pro');
-  assert.equal(created.data.company.commercialPlan, 'equipe');
+  assert.equal(created.data.company.plan, 'basic');
+  assert.equal(created.data.company.commercialPlan, null);
   assert.equal(created.data.company.price, 90);
   const subscriber = await sessionFor(await User.findById(created.data.adminUser._id));
   for (let index = 0; index < 5; index++) {
@@ -62,10 +62,13 @@ test('planos CriaOS aplicam preço e limite de técnicos sem alterar os planos a
     assert.equal(response.status, 201);
   }
   assert.equal((await call('POST', '/company-users', subscriber, { name: 'Técnico extra', email: 'extra-assinatura@example.com', role: 'tecnico' })).status, 403);
-  const upgraded = await call('PATCH', `/companies/${created.data.company._id}/plan`, superAdmin, { plan: 'pro', commercialPlan: 'escala' });
+  const upgraded = await call('PATCH', `/companies/${created.data.company._id}/plan`, superAdmin, { plan: 'pro' });
   assert.equal(upgraded.status, 200);
   assert.equal(upgraded.data.price, 180);
   assert.equal((await call('POST', '/company-users', subscriber, { name: 'Técnico extra', email: 'extra-assinatura@example.com', role: 'tecnico' })).status, 201);
+  const directPro = await call('POST', '/companies', superAdmin, { name: 'Empresa Pro', email: 'pro-assinatura@example.com', plan: 'pro' });
+  assert.equal(directPro.status, 201);
+  assert.equal(directPro.data.company.price, 180);
 });
 
 test('admin edita dados da OS sem permitir cliente de outra empresa ou alteração pelo técnico', async () => {
@@ -491,6 +494,7 @@ test('criação de empresa falha sem deixar empresa órfã',async()=>{
 test('limite de usuários vale também na reativação e impede bloquear o próprio admin',async()=>{
   await Company.updateOne({_id:a._id},{$set:{plan:'basic'}});
   try {
+    for(let i=0;i<4;i++) await createUser(a,'tecnico',`reativacao-${i}@example.com`);
     assert.equal((await call('POST','/company-users',admin,{name:'Extra',email:'extra@example.com',role:'tecnico'})).status,403);
     assert.equal((await call('PATCH','/company-users/'+admin.user._id+'/active',admin,{active:false})).status,409);
     const inactive=await User.create({companyId:a._id,name:'Inativo',email:'inactive@example.com',passwordHash:admin.user.passwordHash||'unused',role:'tecnico',active:false});
@@ -557,9 +561,10 @@ test('plano Basic bloqueia recursos Pro na API',async()=>{
 });
 test('cadastro concorrente respeita último acesso disponível do plano',async()=>{
   const c=await Company.create({name:'Limite concorrente',plan:'basic'});
-  const owner=await createUser(c,'admin','limit-admin@example.com');await createUser(c,'tecnico','limit-tech@example.com');
+  const owner=await createUser(c,'admin','limit-admin@example.com');
+  for(let i=0;i<4;i++) await createUser(c,'tecnico',`limit-tech-${i}@example.com`);
   const r=await Promise.all([call('POST','/company-users',owner,{name:'Pessoa 1',email:'limit-1@example.com',role:'tecnico'}),call('POST','/company-users',owner,{name:'Pessoa 2',email:'limit-2@example.com',role:'tecnico'})]);
-  assert.deepEqual(r.map(x=>x.status).sort(),[201,403]);assert.equal(await User.countDocuments({companyId:c._id,active:true}),3);
+  assert.deepEqual(r.map(x=>x.status).sort(),[201,403]);assert.equal(await User.countDocuments({companyId:c._id,active:true,role:'tecnico'}),5);
 });
 test('lista de técnicos para financeiro não expõe e-mail nem hash de senha',async()=>{
   const r=await call('GET','/company-users/technicians',finance);assert.equal(r.status,200);
