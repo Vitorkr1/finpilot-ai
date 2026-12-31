@@ -20,6 +20,9 @@ const getOne = asyncHandler(async (req, res) => {
 
 const create = asyncHandler(async (req, res) => {
   const data = clientSchema.parse(req.body);
+  if (!/^\d{10,11}$/.test((data.phone || '').replace(/\D/g, ''))) {
+    throw v.httpError(400, 'Informe um telefone válido com DDD.');
+  }
   const client = await Client.create({ ...data, companyId: req.user.companyId });
   await logAction({ companyId: req.user.companyId, userId: req.user._id, action: 'create', entity: 'Client', entityId: client._id });
   res.status(201).json(client);
