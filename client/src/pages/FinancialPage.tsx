@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { AppLayout } from '../components/AppLayout'
 import { Icon } from '../components/Icon'
-import { downloadCsv, formatDate, isOverdue, localDateISO } from '../lib/format'
+import { formatDate, isOverdue, localDateISO } from '../lib/format'
 import { api } from '../lib/api'
 import type { FinancialEntry, FinancialEntryType } from '../lib/types'
 
@@ -134,22 +134,11 @@ export function FinancialPage() {
         (filter === 'pagos' && !!e.paidDate) ||
         (filter === 'vencidos' && !e.paidDate && isOverdue(e.dueDate))),
   )
-  function exportEntries() {
-    const totalFor = (type: FinancialEntryType, paid: boolean) => filtered.filter(entry => entry.type === type && Boolean(entry.paidDate) === paid).reduce((sum, entry) => sum + entry.amount, 0).toFixed(2).replace('.', ',')
-    downloadCsv(`criaos-financeiro-${localDateISO()}.csv`, [
-      ['Relatório financeiro CriaOS'], ['Período', periodStart || 'Todos', 'até', periodEnd || 'Todos'], [],
-      ['Tipo', 'Descrição', 'Categoria', 'Cliente/fornecedor', 'Projeto', 'Conta/centro de custo', 'Distribuição', 'Pagamento', 'Valor (R$)', 'Vencimento', 'Data da baixa', 'Situação', 'Comprovante', 'Observações'],
-      ...filtered.map((e) => [
-        e.type,
-        e.description,
-        e.category || '', e.counterparty || '', e.project || '', e.account || '', e.distribution || '', e.paymentMethod || '',
-        e.amount.toFixed(2).replace('.', ','),
-        formatDate(e.dueDate),
-        e.paidDate ? formatDate(e.paidDate) : '',
-        e.paidDate ? 'Pago' : isOverdue(e.dueDate) ? 'Vencido' : 'Pendente', e.receiptName || '', e.notes || '',
-      ]),
-      [], ['Total recebido no filtro', totalFor('receita', true)], ['Total pago no filtro', totalFor('despesa', true)], ['Total a receber no filtro', totalFor('receita', false)], ['Total a pagar no filtro', totalFor('despesa', false)],
-    ])
+  async function exportEntries() {
+    try {
+      const { downloadFinancialXlsx } = await import('../lib/financialXlsx')
+      downloadFinancialXlsx(filtered, periodStart, periodEnd, `criaos-financeiro-${localDateISO()}.xlsx`)
+    } catch { setError('Não foi possível gerar a planilha. Tente novamente.') }
   }
 
   return (
@@ -196,11 +185,11 @@ export function FinancialPage() {
         </div>
         <button
           className="secondary-button"
-          onClick={exportEntries}
+          onClick={() => void exportEntries()}
           disabled={loading || filtered.length === 0}
         >
           <Icon name="download" size={16} />
-          Exportar para Excel (CSV)
+          Exportar Excel (.xlsx)
         </button>
       </div>
       <div className="list-toolbar">
