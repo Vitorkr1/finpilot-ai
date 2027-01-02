@@ -6,6 +6,7 @@ export interface Company {
   _id: string
   name: string
   cnpj?: string
+  budgetDiscountLimit?: number
   segment: string
   plan: Plan
   commercialPlan?: 'equipe' | 'escala' | null
@@ -46,6 +47,17 @@ export interface Budget {
   clientId: string
   items: BudgetItem[]
   total: number
+  subtotal?: number
+  discountPercent?: number
+  validUntil?: string | null
+  issuerContact?: string
+  issuerDocument?: string
+  issuerAddress?: string
+  clientContact?: string
+  paymentTerms?: string
+  notes?: string
+  systemPowerKwp?: number | null
+  approvalDecidedAt?: string | null
   status: BudgetStatus
   convertedToServiceOrder: boolean
   createdAt: string
@@ -121,4 +133,12 @@ export interface FinancialEntry {
   dueDate: string
   paidDate: string | null
   relatedServiceOrderId: string | null
+  category?: string
+  paymentMethod?: string
+  counterparty?: string
+  project?: string
+  account?: string
+  distribution?: string
+  notes?: string
+  receiptName?: string
 }

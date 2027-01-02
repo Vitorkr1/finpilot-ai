@@ -26,18 +26,24 @@ router.get('/:token', asyncHandler(async (req, res) => {
     Client.findOne({ _id: budget.clientId, companyId: budget.companyId }).select('name'),
   ]);
   if (!company || company.subscriptionStatus === 'suspended' || !client) return res.status(404).json({ error: 'Link inválido ou expirado.' });
-  res.json({ company: company.name, client: client.name, items: budget.items, total: budget.total, expiresAt: budget.approvalExpiresAt });
+  res.json({ number: `ORC-${String(budget._id).toUpperCase()}`, company: company.name, client: client.name, items: budget.items, subtotal: budget.subtotal || budget.items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0), discountPercent: budget.discountPercent || 0, total: budget.total, paymentTerms: budget.paymentTerms, notes: budget.notes, expiresAt: budget.approvalExpiresAt });
 }));
 
 router.post('/:token/decision', asyncHandler(async (req, res) => {
   const hash = tokenHash(req.params.token);
   if (!hash) return res.status(404).json({ error: 'Link inválido ou expirado.' });
-  const { decision } = z.object({ decision: z.enum(['aprovado', 'recusado']) }).strict().parse(req.body);
+  const { decision, signatureData } = z.object({ decision: z.enum(['aprovado', 'recusado']), signatureData: z.string().max(90000).optional() }).strict().parse(req.body);
+  let signature = null;
+  if (decision === 'aprovado' && signatureData) {
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(signatureData)) return res.status(400).json({ error: 'Assinatura inválida.' });
+    signature = Buffer.from(signatureData.split(',')[1], 'base64');
+    if (signature.length > 65000 || !signature.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return res.status(400).json({ error: 'Assinatura inválida.' });
+  }
   const current = await Budget.findOne({ approvalTokenHash: hash, approvalExpiresAt: { $gt: new Date() }, status: 'enviado', convertedToServiceOrder: false }).select('companyId');
   if (!current || !await Company.exists({ _id: current.companyId, subscriptionStatus: { $ne: 'suspended' } })) return res.status(409).json({ error: 'Este link já foi usado, alterado ou expirou.' });
   const budget = await Budget.findOneAndUpdate(
     { approvalTokenHash: hash, approvalExpiresAt: { $gt: new Date() }, status: 'enviado', convertedToServiceOrder: false },
-    { $set: { status: decision, approvalTokenHash: null, approvalExpiresAt: null, approvalDecidedAt: new Date() }, $inc: { __v: 1 } },
+    { $set: { status: decision, approvalTokenHash: null, approvalExpiresAt: null, approvalDecidedAt: new Date(), approvalSignature: signature }, $inc: { __v: 1 } },
     { new: true }
   );
   if (!budget) return res.status(409).json({ error: 'Este link já foi usado, alterado ou expirou.' });

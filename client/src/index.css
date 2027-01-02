@@ -1541,6 +1541,26 @@
 .form-field input {
   width: 100%;
 }
+.budget-form .form-field input,
+.budget-form .form-field textarea,
+.finance-entry-form .form-field input,
+.finance-entry-form .form-field select,
+.finance-entry-form .form-field textarea,
+.finance-period .form-field input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #cbd4e2;
+  border-radius: 8px;
+  background: #fff;
+  color: #26354c;
+  font-size: 14px;
+}
+.budget-form .form-field textarea,
+.finance-entry-form .form-field textarea { resize: vertical; }
+.budget-form .form-field :focus-visible,
+.finance-entry-form .form-field :focus-visible,
+.finance-period .form-field :focus-visible { outline: 2px solid #5064f5; outline-offset: 2px; }
 .page-content form.grid {
   align-items: end;
 }

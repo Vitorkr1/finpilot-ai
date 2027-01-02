@@ -11,6 +11,14 @@ const financialEntrySchema = new mongoose.Schema(
     dueDate: { type: Date, required: true },
     paidDate: { type: Date, default: null },
     relatedServiceOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'ServiceOrder', default: null },
+    category: { type: String, default: '', trim: true },
+    paymentMethod: { type: String, default: '', trim: true },
+    counterparty: { type: String, default: '', trim: true },
+    project: { type: String, default: '', trim: true },
+    account: { type: String, default: '', trim: true },
+    distribution: { type: String, default: '', trim: true },
+    notes: { type: String, default: '', trim: true },
+    receiptName: { type: String, default: '', trim: true },
   },
   { timestamps: true }
 );

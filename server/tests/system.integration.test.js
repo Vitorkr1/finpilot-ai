@@ -76,7 +76,7 @@ test('cliente aprova orçamento por link único sem acessar dados de outra empre
   assert.equal(created.status, 201);
   const id = created.data._id;
   assert.equal((await call('POST', `/budgets/${id}/approval-link`, tech)).status, 403);
-  assert.equal((await call('POST', `/budgets/${id}/approval-link`, other)).status, 409);
+  assert.equal((await call('POST', `/budgets/${id}/approval-link`, other)).status, 404);
   const link = await call('POST', `/budgets/${id}/approval-link`, admin);
   assert.equal(link.status, 200);
   assert.match(link.data.token, /^[A-Za-z0-9_-]{43}$/);
@@ -100,6 +100,55 @@ test('cliente aprova orçamento por link único sem acessar dados de outra empre
   assert.equal((await call('GET', `/public/budgets/${newLink.data.token}`)).status, 200);
   await call('PATCH', `/budgets/${second.data._id}`, admin, { items: [{ description: 'Revisão atualizada', qty: 1, unitPrice: 60 }] });
   assert.equal((await call('GET', `/public/budgets/${newLink.data.token}`)).status, 404);
+});
+
+test('desconto acima do limite exige senha de administrador e recalcula o total', async () => {
+  assert.equal((await call('PATCH', '/budgets/settings', finance, { discountLimit: 15 })).status, 403);
+  assert.equal((await call('PATCH', '/budgets/settings', admin, { discountLimit: 15 })).status, 200);
+  const body = { clientId: String(client._id), items: [{ description: 'Serviço', qty: 2, unitPrice: 50 }], discountPercent: 20 };
+  assert.equal((await call('POST', '/budgets', finance, body)).status, 403);
+  assert.equal((await call('POST', '/budgets', finance, { ...body, adminPassword: 'senha-errada' })).status, 403);
+  const result = await call('POST', '/budgets', finance, { ...body, adminPassword: password, paymentTerms: 'Pix em 2 parcelas', validUntil: '2027-02-01' });
+  assert.equal(result.status, 201);
+  assert.equal(result.data.subtotal, 100);
+  assert.equal(result.data.total, 80);
+  assert.equal(result.data.adminPassword, undefined);
+  assert.equal((await call('GET', '/budgets/settings', finance)).data.discountLimit, 15);
+});
+
+test('cliente pode assinar a aprovação e a assinatura aparece no PDF', async () => {
+  const result = await call('POST', '/budgets', admin, { clientId: String(client._id), items: [{ description: 'Serviço assinado', qty: 1, unitPrice: 100 }] });
+  const link = await call('POST', `/budgets/${result.data._id}/approval-link`, admin);
+  const signatureData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
+  const signed = await call('POST', `/public/budgets/${link.data.token}/decision`, null, { decision: 'aprovado', signatureData });
+  assert.equal(signed.status, 200);
+  const saved = await Budget.findById(result.data._id).select('+approvalSignature');
+  assert.ok(saved.approvalSignature.length > 0);
+  const pdf = await call('GET', `/budgets/${result.data._id}/pdf`, admin);
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.data.toString('latin1'), /\/Subtype \/Image\b/);
+  const edited = await call('PATCH', `/budgets/${result.data._id}`, admin, { items: [{ description: 'Serviço alterado', qty: 1, unitPrice: 120 }] });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.data.status, 'rascunho');
+  assert.equal((await Budget.findById(result.data._id).select('+approvalSignature')).approvalSignature, null);
+});
+
+test('despesa paga exige comprovante, que só a empresa pode baixar', async () => {
+  const result = await call('POST', '/financial-entries', finance, { type: 'despesa', description: 'Compra de peças', amount: 75, dueDate: '2027-01-02', category: 'Materiais', paymentMethod: 'Pix', counterparty: 'Fornecedor', account: 'Caixa geral' });
+  assert.equal(result.status, 201);
+  const path = `/financial-entries/${result.data._id}`;
+  assert.equal((await call('PATCH', `${path}/mark-paid`, finance, { paidDate: '2027-01-02' })).status, 400);
+  const body = new FormData(); body.append('receipt', new Blob([Buffer.from('%PDF-1.4\ncomprovante')], { type: 'application/pdf' }), 'comprovante.pdf');
+  const uploaded = await call('POST', `${path}/receipt`, finance, body);
+  assert.equal(uploaded.status, 200);
+  assert.equal(uploaded.data.receiptName, 'comprovante.pdf');
+  assert.equal((await call('PATCH', `${path}/mark-paid`, finance, { paidDate: '2027-01-02' })).status, 200);
+  const replacement = new FormData(); replacement.append('receipt', new Blob([Buffer.from('%PDF-1.4\noutro')], { type: 'application/pdf' }), 'outro.pdf');
+  assert.equal((await call('POST', `${path}/receipt`, finance, replacement)).status, 409);
+  assert.equal((await call('GET', `${path}/receipt`, other)).status, 404);
+  const receipt = await call('GET', `${path}/receipt`, finance);
+  assert.equal(receipt.status, 200);
+  assert.equal(receipt.data.subarray(0, 5).toString(), '%PDF-');
 });
 
 test('avisos respeitam empresa e técnico responsável', async () => {

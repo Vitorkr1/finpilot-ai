@@ -60,11 +60,12 @@ function generateBudgetPdf({ budget, client, company }) {
     doc.on('error', reject);
 
     try {
-      const reference = clean(budget._id || '-');
+      const reference = `ORC-${clean(budget._id || '-').toUpperCase()}`;
       const createdAt = budget.createdAt ? new Date(budget.createdAt) : null;
       const issued = createdAt && !Number.isNaN(createdAt.getTime()) ? date.format(createdAt) : '-';
       const status = STATUS_LABEL[budget.status] || 'Não informado';
       const items = budget.items || [];
+      const subtotal = Math.round(items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0) * 100) / 100;
       let y;
       let width;
       let bottom;
@@ -99,13 +100,16 @@ function generateBudgetPdf({ budget, client, company }) {
         const fields = [
           [
             { value: company?.name || 'CriaOS', bold: true },
-            ...(company?.cnpj ? [{ value: `CNPJ: ${company.cnpj}` }] : []),
+            ...((budget.issuerDocument || company?.cnpj) ? [{ value: `CNPJ: ${budget.issuerDocument || company.cnpj}` }] : []),
+            ...(budget.issuerContact ? [{ value: `Contato: ${budget.issuerContact}` }] : []),
+            ...(budget.issuerAddress ? [{ value: `Endereço: ${budget.issuerAddress}` }] : []),
           ],
           [
             { value: client?.name || 'Cliente não informado', bold: true },
             ...(client?.document ? [{ value: `Documento: ${client.document}` }] : []),
             ...(client?.phone ? [{ value: `Telefone: ${client.phone}` }] : []),
             ...(client?.address ? [{ value: `Endereço: ${client.address}` }] : []),
+            ...(budget.clientContact ? [{ value: `Contato adicional: ${budget.clientContact}` }] : []),
           ],
         ].map((column) => column.flatMap((field) => wrapText(doc, field.value, columnWidth,
           field.bold ? 'Helvetica-Bold' : 'Helvetica', field.bold ? 11 : 9)
@@ -197,13 +201,30 @@ function generateBudgetPdf({ budget, client, company }) {
         }
       });
 
+      const extraFields = [
+        ...(budget.validUntil ? [`Válido até: ${date.format(new Date(budget.validUntil))}`] : []),
+        ...(budget.systemPowerKwp != null ? [`Potência do sistema: ${quantity.format(budget.systemPowerKwp)} kWp`] : []),
+        ...(budget.paymentTerms ? [`Condições de pagamento: ${budget.paymentTerms}`] : []),
+        ...(budget.notes ? [`Observações: ${budget.notes}`] : []),
+      ];
+      for (const value of extraFields) {
+        const lines = wrapText(doc, value, width, 'Helvetica', 9);
+        for (const line of lines) {
+          if (y + 24 > bottom) newPage();
+          text(line, MARGIN + 8, y + 8, width - 16, { size: 9 });
+          y += 15;
+        }
+      }
+
       const totalLines = wrapText(doc, currency(budget.total), 221, 'Helvetica-Bold', 21);
-      const totalHeight = 49 + totalLines.length * 25;
+      const totalHeight = Math.max(100, 49 + totalLines.length * 25);
       if (y + totalHeight + 71 > bottom) newPage();
       y += 24;
       text('RESUMO DA PROPOSTA', MARGIN, y + 2, 230, { font: 'Helvetica-Bold', size: 8, color: COLORS.muted });
-      text(`${items.length} ${items.length === 1 ? 'item no orçamento' : 'itens no orçamento'}`, MARGIN, y + 23, 230, { size: 10 });
-      text(`Status: ${status}`, MARGIN, y + 42, 230,
+      text(`${items.length} ${items.length === 1 ? 'item no orçamento' : 'itens no orçamento'}`, MARGIN, y + 20, 230, { size: 10 });
+      text(`Subtotal: ${currency(subtotal)}`, MARGIN, y + 37, 230, { size: 9 });
+      text(`Desconto: ${quantity.format(budget.discountPercent || 0)}%`, MARGIN, y + 52, 230, { size: 9 });
+      text(`Status: ${status}`, MARGIN, y + 70, 230,
         { size: 9, color: budget.status === 'aprovado' ? COLORS.green : budget.status === 'recusado' ? COLORS.red : COLORS.muted });
       const totalX = MARGIN + width - 245;
       doc.roundedRect(totalX, y, 245, totalHeight, 7).fill(COLORS.ink);
@@ -213,6 +234,19 @@ function generateBudgetPdf({ budget, client, company }) {
       y += totalHeight + 17;
       text('Valores em reais (BRL). Consulte a empresa emitente para condições de pagamento e execução.',
         MARGIN, y, width, { size: 8, color: COLORS.muted });
+
+      if (budget.approvalSignature) {
+        if (y + 130 > bottom) newPage();
+        y += 26;
+        text('ACEITE DO CLIENTE', MARGIN, y, width, { font: 'Helvetica-Bold', size: 9, color: COLORS.muted });
+        try {
+          const signature = doc.openImage(budget.approvalSignature);
+          const scale = Math.min(260 / signature.width, 75 / signature.height);
+          doc.image(signature, MARGIN, y + 17, { width: signature.width * scale, height: signature.height * scale });
+          y += 100;
+        } catch { y += 20; }
+        if (budget.approvalDecidedAt) text(`Aceito em ${date.format(new Date(budget.approvalDecidedAt))}`, MARGIN, y, width, { size: 8, color: COLORS.muted });
+      }
 
       const range = doc.bufferedPageRange();
       for (let page = range.start; page < range.start + range.count; page += 1) {

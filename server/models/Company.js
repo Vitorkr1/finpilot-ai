@@ -8,6 +8,7 @@ const companySchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
     cnpj: { type: String, trim: true },
+    budgetDiscountLimit: { type: Number, min: 0, max: 100, default: 20 },
     segment: { type: String, enum: SEGMENTS, default: 'outro' },
     plan: { type: String, enum: PLANS, default: 'basic' },
     commercialPlan: { type: String, enum: ['equipe', 'escala'], default: null },
