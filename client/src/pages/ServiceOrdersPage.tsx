@@ -4,6 +4,7 @@ import { AppLayout } from '../components/AppLayout'
 import { ServiceOrderEditor } from '../components/ServiceOrderEditor'
 import { ServiceOrderRecord } from '../components/ServiceOrderRecord'
 import { DeleteServiceOrderDialog } from '../components/DeleteServiceOrderDialog'
+import { SignatureCapture } from '../components/SignatureCapture'
 import { api } from '../lib/api'
 import { downloadCsv, localDateISO } from '../lib/format'
 import { deviceTimeZone, ORDER_STATUS as STATUS_LABEL, serviceOrderCsvRows, toIsoDateTime, toLocalDateTime } from '../lib/serviceOrders'
@@ -27,7 +28,7 @@ export function ServiceOrdersPage() {
   const [technicians, setTechnicians] = useState<User[]>([])
   const [technicianId, setTechnicianId] = useState('')
   const [pending, setPending] = useState<string | null>(null)
-  const [statusFilter, setStatusFilter] = useState('todos')
+  const [statusFilter, setStatusFilter] = useState(() => new URLSearchParams(window.location.search).get('status') === 'pendencias' ? 'pendencias' : 'todos')
   const [orders, setOrders] = useState<ServiceOrder[]>([])
   const [clients, setClients] = useState<Client[]>([])
   const [stockItems, setStockItems] = useState<StockItem[]>([])
@@ -42,6 +43,8 @@ export function ServiceOrdersPage() {
   const [editing, setEditing] = useState<{ order: ServiceOrder; initialStatus?: ServiceOrderStatus } | null>(null)
   const [success, setSuccess] = useState('')
   const [deleting, setDeleting] = useState<ServiceOrder | null>(null)
+  const [signing, setSigning] = useState<ServiceOrder | null>(null)
+  const [downloadingReport, setDownloadingReport] = useState<string | null>(null)
   const visibleOrders = orders.filter(order => statusFilter === 'todos' || (statusFilter === 'pendencias' ? order.hasPending : order.status === statusFilter))
 
   async function loadData() {
@@ -131,6 +134,27 @@ export function ServiceOrdersPage() {
         'Não foi possível enviar a foto. Verifique se o Cloudinary está configurado.',
       )
     }
+  }
+
+  async function saveSignature(orderId: string, file: File) {
+    const formData = new FormData()
+    formData.append('signature', file)
+    await api.post(`/service-orders/${orderId}/signature`, formData, { headers: { 'Content-Type': 'multipart/form-data' } })
+    await loadData()
+  }
+
+  async function downloadReport(orderId: string) {
+    if (downloadingReport) return
+    setDownloadingReport(orderId); setError(null)
+    try {
+      const { data } = await api.get<Blob>(`/service-orders/${orderId}/report.pdf`, { responseType: 'blob' })
+      const url = URL.createObjectURL(data)
+      const link = document.createElement('a')
+      link.href = url; link.download = `relatorio-os-${orderId.slice(-6)}.pdf`
+      document.body.appendChild(link)
+      try { link.click() } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60_000) }
+    } catch (err) { setError(errorText(err, 'Não foi possível gerar o relatório da OS.')) }
+    finally { setDownloadingReport(null) }
   }
 
   async function useMaterial(orderId: string) {
@@ -310,6 +334,8 @@ export function ServiceOrdersPage() {
                 </div>
                 <div className="os-order-actions">
                   <button type="button" className="secondary-button" disabled={pending !== null} onClick={() => void openEditor(order._id)}>{canEditOrder ? 'Editar OS' : 'Registrar atendimento'}</button>
+                  <button type="button" className="secondary-button" disabled={downloadingReport !== null} onClick={() => void downloadReport(order._id)}>{downloadingReport === order._id ? 'Gerando PDF...' : 'Relatório PDF'}</button>
+                  {order.signatureUrl ? <span className="text-xs font-medium text-green-700">Assinatura registrada</span> : order.status !== 'cancelada' && <button type="button" className="secondary-button" onClick={() => setSigning(order)}>Assinar no aparelho</button>}
                   {management && order.status !== 'cancelada' && <button type="button" className="os-danger-outline" aria-label={`Cancelar OS ${order._id.slice(-6).toUpperCase()}`} disabled={pending !== null} onClick={() => { setError(null); setSuccess(''); setDeleting(order) }}>Cancelar OS</button>}
                 </div>
                 <h4 className="os-checklist-title">CHECKLIST</h4>
@@ -368,6 +394,7 @@ export function ServiceOrdersPage() {
         setOrders(current => current.map(order => order._id === updated._id ? updated : order))
         setEditing(null); setSuccess('OS atualizada. As informações estão disponíveis na lista e no histórico do cliente.')
       }} />}
+      {signing && <SignatureCapture onClose={() => setSigning(null)} onSave={file => saveSignature(signing._id, file)} />}
       {deleting && <DeleteServiceOrderDialog order={deleting} clientName={clientName(deleting.clientId)} onClose={() => setDeleting(null)} onCancelled={updated => {
         setOrders(current => current.map(order => order._id === updated._id ? updated : order)); setDeleting(null); setSuccess('OS cancelada. Motivo, data, responsável e todos os vínculos foram registrados no histórico.')
       }} />}

@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext'
 import { AppLayout } from '../components/AppLayout'
 import { Icon, type IconName } from '../components/Icon'
 import { ReleaseNotesDialog } from '../components/ReleaseNotesDialog'
+import { OperationsAlerts } from '../components/OperationsAlerts'
 import { api } from '../lib/api'
 interface Summary {
   openServiceOrders: number
@@ -290,6 +291,7 @@ export function DashboardPage() {
               </Link>
             ))}
           </div>
+          <OperationsAlerts />
           <div className="dashboard-columns">
             {financial && <section className="panel">
               <div className="section-heading">

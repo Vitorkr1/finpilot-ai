@@ -71,6 +71,67 @@ test('Basic e Pro aplicam preços e limites de técnicos', async () => {
   assert.equal(directPro.data.company.price, 180);
 });
 
+test('cliente aprova orçamento por link único sem acessar dados de outra empresa', async () => {
+  const created = await call('POST', '/budgets', admin, { clientId: String(client._id), items: [{ description: 'Instalação', qty: 2, unitPrice: 150 }] });
+  assert.equal(created.status, 201);
+  const id = created.data._id;
+  assert.equal((await call('POST', `/budgets/${id}/approval-link`, tech)).status, 403);
+  assert.equal((await call('POST', `/budgets/${id}/approval-link`, other)).status, 409);
+  const link = await call('POST', `/budgets/${id}/approval-link`, admin);
+  assert.equal(link.status, 200);
+  assert.match(link.data.token, /^[A-Za-z0-9_-]{43}$/);
+  const preview = await call('GET', `/public/budgets/${link.data.token}`);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.data.client, client.name);
+  assert.equal(preview.data.total, 300);
+  assert.equal(preview.data.company, a.name);
+  assert.equal(preview.data.companyId, undefined);
+  const approved = await call('POST', `/public/budgets/${link.data.token}/decision`, null, { decision: 'aprovado' });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.status, 'aprovado');
+  assert.equal((await call('POST', `/public/budgets/${link.data.token}/decision`, null, { decision: 'recusado' })).status, 409);
+  assert.equal((await call('GET', `/public/budgets/${link.data.token}`)).status, 404);
+  assert.equal((await Budget.findById(id)).status, 'aprovado');
+
+  const second = await call('POST', '/budgets', admin, { clientId: String(client._id), items: [{ description: 'Revisão', qty: 1, unitPrice: 50 }] });
+  const firstLink = await call('POST', `/budgets/${second.data._id}/approval-link`, admin);
+  const newLink = await call('POST', `/budgets/${second.data._id}/approval-link`, admin);
+  assert.equal((await call('GET', `/public/budgets/${firstLink.data.token}`)).status, 404);
+  assert.equal((await call('GET', `/public/budgets/${newLink.data.token}`)).status, 200);
+  await call('PATCH', `/budgets/${second.data._id}`, admin, { items: [{ description: 'Revisão atualizada', qty: 1, unitPrice: 60 }] });
+  assert.equal((await call('GET', `/public/budgets/${newLink.data.token}`)).status, 404);
+});
+
+test('avisos respeitam empresa e técnico responsável', async () => {
+  const company = await Company.create({ name: 'Avisos isolados', plan: 'pro' });
+  const owner = await createUser(company, 'admin', 'avisos-admin@example.com');
+  const responsible = await createUser(company, 'tecnico', 'avisos-responsavel@example.com');
+  const colleague = await createUser(company, 'tecnico', 'avisos-outro@example.com');
+  const customer = await Client.create({ companyId: company._id, name: 'Cliente avisado' });
+  await ServiceOrder.create({ companyId: company._id, clientId: customer._id, technicianId: responsible.user._id, hasPending: true, pendingReason: 'material', pendingNotes: 'Falta peça', status: 'em_andamento' });
+  await Appointment.create({ companyId: company._id, technicianId: responsible.user._id, date: new Date(new Date().toISOString().slice(0, 10)), startTime: '10:00', endTime: '11:00', status: 'agendado' });
+  const managerView = await call('GET', '/dashboard/alerts', owner);
+  assert.equal(managerView.status, 200);
+  assert.equal(managerView.data.pendingOrders.length, 1);
+  assert.equal(managerView.data.appointments.length, 1);
+  assert.equal((await call('GET', '/dashboard/alerts', responsible)).data.pendingOrders.length, 1);
+  assert.equal((await call('GET', '/dashboard/alerts', colleague)).data.pendingOrders.length, 0);
+  assert.equal((await call('GET', '/dashboard/alerts', other)).data.pendingOrders.length, 0);
+});
+
+test('relatório PDF da OS só pode ser baixado pela empresa e pelo técnico responsável', async () => {
+  const record = await ServiceOrder.create({ companyId: a._id, clientId: client._id, technicianId: tech.user._id, requestDescription: 'Revisar equipamento', serviceDescription: 'Serviço realizado' });
+  const path = `/service-orders/${record._id}/report.pdf`;
+  const report = await call('GET', path, tech);
+  assert.equal(report.status, 200);
+  assert.equal(report.headers.get('content-type'), 'application/pdf');
+  assert.ok(report.data.subarray(0, 5).equals(Buffer.from('%PDF-')));
+  assert.equal((await call('GET', path, other)).status, 404);
+  assert.equal((await call('GET', path, null)).status, 401);
+  const colleague = await createUser(a, 'tecnico', 'relatorio-outro@example.com');
+  assert.equal((await call('GET', path, colleague)).status, 404);
+});
+
 test('admin edita dados da OS sem permitir cliente de outra empresa ou alteração pelo técnico', async () => {
   const secondClient = await Client.create({ companyId: a._id, name: 'Cliente corrigido' });
   const created = await call('POST', '/service-orders', admin, { clientId: String(client._id), segment: 'outro' });
@@ -410,7 +471,7 @@ test('painel mostra alertas operacionais separados por empresa e perfil',async()
   } finally { await RouteSession.deleteOne({ _id:route._id }); }
 });
 test('CRUD de clientes e isolamento entre empresas',async()=>{
-  const r=await call('POST','/clients',admin,{name:'  Teste  ',notes:'Observação',companyId:String(b._id)});assert.equal(r.status,201);assert.equal(r.data.companyId,String(a._id));assert.equal(r.data.name,'Teste');
+  const r=await call('POST','/clients',admin,{name:'  Teste  ',phone:'81999998888',notes:'Observação',companyId:String(b._id)});assert.equal(r.status,201);assert.equal(r.data.companyId,String(a._id));assert.equal(r.data.name,'Teste');
   assert.equal((await call('GET','/clients/'+r.data._id,other)).status,404);
   assert.equal((await call('PATCH','/clients/'+r.data._id,other,{name:'Ataque'})).status,404);
   assert.equal((await call('DELETE','/clients/'+r.data._id,other)).status,404);

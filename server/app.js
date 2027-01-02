@@ -59,6 +59,7 @@ function createApp() {
   app.use('/api/companies', companyRoutes);
   app.use('/api/clients', clientRoutes);
   app.use('/api/budgets', budgetRoutes);
+  app.use('/api/public/budgets', require('./routes/publicBudgetRoutes'));
   app.use('/api/service-orders', serviceOrderRoutes);
   app.use('/api/appointments', appointmentRoutes);
   app.use('/api/route-tracking', require('./routes/routeTrackingRoutes'));

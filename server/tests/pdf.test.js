@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { generateBudgetPdf } = require('../services/pdf');
+const { generateServiceOrderPdf } = require('../services/serviceOrderPdf');
 const { inflateSync } = require('node:zlib');
 const base = { _id: '68c67f9e3a129d42e6500012', createdAt: '2026-09-15T01:00:00.000Z', status: 'enviado' };
 async function render(items, extra = {}) {
@@ -52,4 +53,14 @@ test('large fractional quantities remain intact', async () => {
   const text = textOf(await render([{ description:'Serviço',qty:12345.6789,unitPrice:9876543.21 }]));
   assert.ok(text.includes('12.345,6789'));
   assert.ok(text.includes('R$ 121.932.631.112,64'));
+});
+test('relatório da OS inclui execução, pendência, foto e assinatura', async () => {
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64');
+  const pdf = await generateServiceOrderPdf({
+    order: { _id: base._id, status: 'concluida', requestDescription: 'Revisar equipamento', serviceDescription: 'Troca de peça realizada', laborHours: 2, hasPending: true, pendingReason: 'material', pendingNotes: 'Aguardar reposição', photos: ['foto'], signatureUrl: 'assinatura', checklist: [{ item: 'Testar', done: true }] },
+    client: { name: 'Cliente de teste' }, company: { name: 'Empresa de teste' }, technician: { name: 'Técnico de teste' }, imageLoader: async () => image,
+  });
+  assert.ok(pdf.subarray(0, 5).equals(Buffer.from('%PDF-')));
+  assert.ok(pages(pdf) >= 1);
+  assert.ok((pdf.toString('latin1').match(/\/Subtype \/Image\b/g) || []).length >= 2);
 });

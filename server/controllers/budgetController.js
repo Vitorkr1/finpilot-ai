@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const crypto = require('node:crypto');
 const Budget = require('../models/Budget');
 const Client = require('../models/Client');
 const ServiceOrder = require('../models/ServiceOrder');
@@ -67,6 +68,9 @@ const update = asyncHandler(async (req, res) => {
     if (current.convertedToServiceOrder) throw v.httpError(409, 'Orçamento já convertido em OS não pode ser editado.');
     if (data.clientId && !await Client.findOneAndUpdate({ _id: data.clientId, companyId: req.user.companyId }, { $inc: { __v: 1 } }, { session })) throw v.httpError(400, 'Cliente não encontrado nesta empresa.');
     Object.assign(current, data);
+    current.approvalTokenHash = null;
+    current.approvalExpiresAt = null;
+    current.approvalDecidedAt = null;
     await current.save({ session });
     return current;
   });
@@ -127,4 +131,18 @@ const downloadPdf = asyncHandler(async (req, res) => {
   res.send(pdfBuffer);
 });
 
-module.exports = { list, getOne, create, update, remove, convertToServiceOrder, downloadPdf };
+const createApprovalLink = asyncHandler(async (req, res) => {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const approvalTokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const budget = await Budget.findOneAndUpdate(
+    { _id: req.params.id, companyId: req.user.companyId, status: { $in: ['rascunho', 'enviado'] }, convertedToServiceOrder: false, 'items.0': { $exists: true } },
+    { $set: { status: 'enviado', approvalTokenHash, approvalExpiresAt: expiresAt, approvalDecidedAt: null }, $inc: { __v: 1 } },
+    { new: true }
+  );
+  if (!budget) throw v.httpError(409, 'Envie um orçamento com itens, ainda não aprovado nem convertido.');
+  await logAction({ companyId: req.user.companyId, userId: req.user._id, action: 'share-link', entity: 'Budget', entityId: budget._id });
+  res.json({ token, expiresAt });
+});
+
+module.exports = { list, getOne, create, update, remove, convertToServiceOrder, downloadPdf, createApprovalLink };

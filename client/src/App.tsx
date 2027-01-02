@@ -64,6 +64,7 @@ const SuperAdminApp = lazy(() =>
     default: module.SuperAdminApp,
   })),
 )
+const PublicBudgetApprovalPage = lazy(() => import('./pages/PublicBudgetApprovalPage').then(module => ({ default: module.PublicBudgetApprovalPage })))
 import { SUPER_ADMIN_PATH } from './lib/superAdminPath'
 const RoutesPage = lazy(() => import('./pages/RoutesPage').then((m) => ({ default: m.RoutesPage })))
 
@@ -77,6 +78,7 @@ export default function App() {
       }
     >
       <Routes>
+        <Route path="/aprovar-orcamento/:token" element={<PublicBudgetApprovalPage />} />
         <Route path={`${SUPER_ADMIN_PATH}/*`} element={<SuperAdminApp />} />
         <Route
           path="*"

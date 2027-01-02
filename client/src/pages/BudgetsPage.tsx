@@ -35,6 +35,8 @@ export function BudgetsPage() {
   const [aiLoading, setAiLoading] = useState(false)
   const [downloadingPdf, setDownloadingPdf] = useState<string | null>(null)
   const [pdfError, setPdfError] = useState<string | null>(null)
+  const [approvalLink, setApprovalLink] = useState<{ id: string; url: string } | null>(null)
+  const [copied, setCopied] = useState(false)
 
   async function loadData() {
     setLoading(true)
@@ -102,6 +104,26 @@ export function BudgetsPage() {
     try { await api.post(`/budgets/${id}/convert`); await loadData() }
     catch { setError('Não foi possível converter. Confira se o orçamento foi aprovado e ainda não possui uma ordem de serviço.') }
     finally { setPending(null) }
+  }
+
+  async function createApprovalLink(id: string) {
+    if (pending) return
+    setPending(id); setError(null); setApprovalLink(null); setCopied(false)
+    try {
+      const { data } = await api.post<{ token: string }>(`/budgets/${id}/approval-link`)
+      setApprovalLink({ id, url: `${window.location.origin}/aprovar-orcamento/${data.token}` })
+      await loadData()
+    } catch (err) {
+      setError((err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Não foi possível criar o link de aprovação.')
+    } finally { setPending(null) }
+  }
+
+  function clientWhatsApp(clientId: string, url: string) {
+    const client = clients.find(item => item._id === clientId)
+    const digits = (client?.phone || '').replace(/\D/g, '')
+    const number = digits.length === 11 || digits.length === 10 ? `55${digits}` : digits
+    if (!/^55\d{10,11}$/.test(number)) return null
+    return `https://wa.me/${number}?text=${encodeURIComponent(`Olá, ${client?.name || ''}! Segue o orçamento para sua avaliação: ${url}`)}`
   }
 
   async function downloadPdf(id: string) {
@@ -360,8 +382,10 @@ export function BudgetsPage() {
                     >
                       {downloadingPdf === b._id ? 'Gerando PDF...' : 'Baixar PDF'}
                     </button>
+                    {management && !b.convertedToServiceOrder && (b.status === 'rascunho' || b.status === 'enviado') && <button type="button" disabled={pending !== null || b.items.length === 0} onClick={() => void createApprovalLink(b._id)} className="text-sm text-brand-600 hover:underline">{pending === b._id ? 'Gerando link...' : 'Link para aprovação'}</button>}
                   </div>
                 </div>
+                {approvalLink?.id === b._id && <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm"><p className="font-medium text-blue-900">Envie este link ao cliente. Ele poderá aprovar ou recusar. O link anterior foi invalidado.</p><input aria-label="Link de aprovação" readOnly value={approvalLink.url} onFocus={event => event.target.select()} className="mt-2 w-full rounded border border-blue-200 bg-white px-3 py-2" /><div className="mt-2 flex gap-3"><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(approvalLink.url); setCopied(true) } catch { setError('Não foi possível copiar automaticamente. Selecione o link e copie manualmente.') } }} className="font-medium text-blue-700">{copied ? 'Copiado' : 'Copiar link'}</button>{clientWhatsApp(b.clientId, approvalLink.url) && <a href={clientWhatsApp(b.clientId, approvalLink.url) || '#'} target="_blank" rel="noopener noreferrer" className="font-medium text-green-700">Enviar no WhatsApp</a>}</div></div>}
               </div>
             ))}
         </div>

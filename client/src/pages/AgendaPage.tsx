@@ -13,7 +13,7 @@ export function AgendaPage() {
   const { user } = useAuth()
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [technicians, setTechnicians] = useState<User[]>([])
-  const [date, setDate] = useState(todayISO())
+  const [date, setDate] = useState(() => new URLSearchParams(window.location.search).get('date')?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0] || todayISO())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState({

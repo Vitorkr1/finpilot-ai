@@ -11,6 +11,7 @@ const v = require('../utils/validation');
 const transaction = require('../utils/transaction');
 const { dateTime, openingFields, executionFields, validateAttendance, attendanceUpdate } = require('../services/serviceOrderData');
 const { lockTechnician } = require('../services/teamAccess');
+const { generateServiceOrderPdf } = require('../services/serviceOrderPdf');
 
 const addMaterialSchema = z.object({
   stockItemId: v.objectId,
@@ -52,6 +53,19 @@ const getOne = asyncHandler(async (req, res) => {
   const order = await ServiceOrder.findOne({ _id: req.params.id, companyId: req.user.companyId, ...(req.user.role === 'tecnico' ? { technicianId: req.user._id } : {}) });
   if (!order) return res.status(404).json({ error: 'Ordem de serviço não encontrada' });
   res.json(order);
+});
+
+const downloadReport = asyncHandler(async (req, res) => {
+  const order = await ServiceOrder.findOne({ _id: req.params.id, companyId: req.user.companyId, ...(req.user.role === 'tecnico' ? { technicianId: req.user._id } : {}) });
+  if (!order) return res.status(404).json({ error: 'Ordem de serviço não encontrada' });
+  const [client, technician] = await Promise.all([
+    Client.findOne({ _id: order.clientId, companyId: req.user.companyId }),
+    order.technicianId ? User.findOne({ _id: order.technicianId, companyId: req.user.companyId }).select('name') : Promise.resolve(null),
+  ]);
+  const pdf = await generateServiceOrderPdf({ order, client, company: req.company, technician });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="relatorio-os-${order._id}.pdf"`);
+  res.send(pdf);
 });
 
 const create = asyncHandler(async (req, res) => {
@@ -205,12 +219,13 @@ const setSignature = asyncHandler(async (req, res) => {
   const order = await ServiceOrder.findOne({ _id: req.params.id, companyId: req.user.companyId, ...(req.user.role === 'tecnico' ? { technicianId: req.user._id } : {}) });
   if (!order) return res.status(404).json({ error: 'Ordem de serviço não encontrada' });
 
+  if (order.signatureUrl || order.status === 'cancelada') throw v.httpError(409, 'Esta OS já foi assinada ou cancelada.');
   const url = await cloudinary.uploadBuffer(req.file.buffer, `criaos/${req.user.companyId}/signatures`);
-  const updated = await ServiceOrder.findOneAndUpdate({ _id: order._id, companyId: req.user.companyId, ...(req.user.role === 'tecnico' ? { technicianId: req.user._id } : {}) }, { $set: { signatureUrl: url } }, { new: true });
+  const updated = await ServiceOrder.findOneAndUpdate({ _id: order._id, companyId: req.user.companyId, signatureUrl: null, status: { $ne: 'cancelada' }, ...(req.user.role === 'tecnico' ? { technicianId: req.user._id } : {}) }, { $set: { signatureUrl: url } }, { new: true });
   if (!updated) throw v.httpError(409, 'A ordem foi removida ou atribuída a outro técnico durante o envio.');
 
   await logAction({ companyId: req.user.companyId, userId: req.user._id, action: 'set-signature', entity: 'ServiceOrder', entityId: order._id });
-  res.status(201).json(order);
+  res.status(201).json(updated);
 });
 
-module.exports = { list, getOne, create, update, remove, checkDeletion, checklistTemplate, addMaterial, addPhoto, setSignature };
+module.exports = { list, getOne, downloadReport, create, update, remove, checkDeletion, checklistTemplate, addMaterial, addPhoto, setSignature };

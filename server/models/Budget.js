@@ -19,11 +19,15 @@ const budgetSchema = new mongoose.Schema(
     total: { type: Number, default: 0 },
     status: { type: String, enum: STATUSES, default: 'rascunho' },
     convertedToServiceOrder: { type: Boolean, default: false },
+    approvalTokenHash: { type: String, default: null, select: false },
+    approvalExpiresAt: { type: Date, default: null },
+    approvalDecidedAt: { type: Date, default: null },
   },
   { timestamps: true, optimisticConcurrency: true }
 );
 
 budgetSchema.index({ companyId: 1, clientId: 1 });
+budgetSchema.index({ approvalTokenHash: 1 }, { unique: true, partialFilterExpression: { approvalTokenHash: { $type: 'string' } } });
 
 budgetSchema.pre('validate', function computeTotal(next) {
   this.total = Math.round(this.items.reduce((sum, item) => sum + Math.round(item.qty * item.unitPrice * 100), 0)) / 100;
