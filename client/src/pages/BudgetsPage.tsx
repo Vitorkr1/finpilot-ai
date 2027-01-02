@@ -136,8 +136,8 @@ export function BudgetsPage() {
         { description: aiDescription },
       )
       if (data.items.length > 0) setItems(data.items)
-    } catch {
-      setError('Não foi possível gerar o rascunho com IA agora.')
+    } catch (err: unknown) {
+      setError((err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Não foi possível gerar o rascunho com IA agora. Confira sua conexão e tente novamente.')
     } finally {
       setAiLoading(false)
     }

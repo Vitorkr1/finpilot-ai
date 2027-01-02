@@ -18,6 +18,7 @@ function getClient() {
   if (!process.env.GROQ_API_KEY) {
     const err = new Error('GROQ_API_KEY não configurada — recurso de IA indisponível');
     err.status = 503;
+    err.publicMessage = 'Assistente de IA indisponível. Avise o suporte para configurar o serviço.';
     throw err;
   }
   if (!client) {
@@ -34,10 +35,17 @@ async function chatCompletion(messages, options = {}) {
   try {
     return await getClient().chat.completions.create({ model: MODEL, messages, max_tokens: 2000, ...options });
   } catch (err) {
-    if (err.status === 503) throw err; // GROQ_API_KEY ausente — já é claro
+    if (err.status === 503 && err.publicMessage) throw err;
     const upstreamMessage = err.error?.message || err.message || 'erro desconhecido';
     const wrapped = new Error(`Falha ao falar com o provedor de IA (Groq, modelo "${MODEL}"): ${upstreamMessage}`);
     wrapped.status = 502;
+    wrapped.publicMessage = err.status === 429
+      ? 'Limite temporário da IA atingido. Tente novamente em alguns minutos.'
+      : err.status === 401 || err.status === 403
+        ? 'Assistente de IA sem acesso ao provedor. Avise o suporte.'
+        : err.status === 404
+          ? 'Modelo de IA indisponível. Avise o suporte.'
+          : 'O provedor de IA não respondeu corretamente. Tente novamente em instantes.';
     throw wrapped;
   }
 }
@@ -56,17 +64,42 @@ async function draftBudgetItems(description) {
         content:
           'Você ajuda técnicos de empresas de instalação e manutenção (elétrica, solar, ' +
           'ar-condicionado, segurança eletrônica) a rascunhar orçamentos. Responda SOMENTE ' +
-          'com um array JSON de itens no formato [{"description": string, "qty": number, ' +
-          '"unitPrice": number}], em reais, sem texto adicional.',
+          'com JSON no formato {"items":[{"description":string,"qty":number,"unitPrice":number}]}. ' +
+          'Use valores em reais com no máximo duas casas decimais. Não inclua texto adicional.',
       },
       { role: 'user', content: description },
     ],
-    { temperature: 0.2 }
+    {
+      temperature: 0.2,
+      ...(MODEL === 'openai/gpt-oss-20b' || MODEL === 'openai/gpt-oss-120b' ? {
+        reasoning_effort: 'low',
+        reasoning_format: 'hidden',
+        response_format: {
+          type: 'json_schema',
+          json_schema: {
+            name: 'budget_draft', strict: true,
+            schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { description: { type: 'string' }, qty: { type: 'number' }, unitPrice: { type: 'number' } }, required: ['description', 'qty', 'unitPrice'], additionalProperties: false } } }, required: ['items'], additionalProperties: false },
+          },
+        },
+      } : {}),
+    }
   );
 
-  const items = extractJson(completion.choices[0].message.content);
+  const content = completion.choices?.[0]?.message?.content;
+  if (!content) throw Object.assign(new Error('O provedor não retornou itens para o orçamento.'), { status: 502, publicMessage: 'A IA não retornou itens. Tente descrever o serviço com mais detalhes.' });
+  return parseBudgetItems(content);
+}
+
+function parseBudgetItems(content) {
+  let items;
+  try {
+    const parsed = extractJson(content);
+    items = Array.isArray(parsed) ? parsed : parsed.items;
+  } catch {
+    throw Object.assign(new Error('Resposta de orçamento da IA não é JSON válido.'), { status: 502, publicMessage: 'A IA retornou um rascunho inválido. Tente novamente.' });
+  }
   const validated = z.array(z.object({ description: v.name, qty: v.quantity, unitPrice: v.money })).max(200).safeParse(items);
-  if (!validated.success) throw Object.assign(new Error('O provedor retornou itens inválidos. Tente novamente.'), { status: 502 });
+  if (!validated.success) throw Object.assign(new Error('O provedor retornou itens inválidos.'), { status: 502, publicMessage: 'A IA retornou itens inválidos. Tente novamente com uma descrição mais específica.' });
   return validated.data;
 }
 
@@ -127,4 +160,4 @@ async function classifyWhatsAppMessage(text) {
   return extractJson(completion.choices[0].message.content);
 }
 
-module.exports = { draftBudgetItems, summarizeClientHistory, answerQuestion, classifyWhatsAppMessage };
+module.exports = { draftBudgetItems, parseBudgetItems, summarizeClientHistory, answerQuestion, classifyWhatsAppMessage };
